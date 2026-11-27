@@ -1,0 +1,9 @@
+{
+  "schemaVersion": 1,
+  "files": {
+    "python:agents:SKILL.md": "4b7d82dfeaf8e6564856811d9020501fb2f116e020ac35d3eca41829fee5ebca",
+    "python:claude:SKILL.md": "4b7d82dfeaf8e6564856811d9020501fb2f116e020ac35d3eca41829fee5ebca",
+    "python:copilot:SKILL.md": "4b7d82dfeaf8e6564856811d9020501fb2f116e020ac35d3eca41829fee5ebca"
+  },
+  "pending": null
+}
