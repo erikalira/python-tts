@@ -68,7 +68,9 @@ contracts it consumes:
 StreamStatusProvider (one per platform)
   platform: str                                   # "twitch"
   resolve_channel(raw: str) -> ChannelLookup       # found(ref) | not_found | unavailable
-  live_status(refs) -> StatusBatch                 # ok({channel_id: LiveStream|None}) | failed(reason)
+  live_status(refs) -> StatusBatch                 # ok({platform_channel_id: LiveStream|None}) | failed(reason)
+                                                   # MUST return an entry for every requested ref:
+                                                   # None = offline; a missing key = unknown (no change)
 
 StreamNotificationRepository
   get/set announcement channel (guild)
@@ -77,9 +79,21 @@ StreamNotificationRepository
   record_announced / record_offline_miss / clear_live
 
 StreamAnnouncer
-  post(guild_id, channel_id, LiveStream, locale) -> AnnounceResult(message_id) | failure kind
-  delete(channel_id, message_id) -> deleted | already_gone | forbidden | failed
+  post(guild_id, announcement_channel_id, LiveStream) -> AnnounceResult(message_id) | failure kind
+  delete(announcement_channel_id, message_id) -> deleted | already_gone | forbidden | failed
 ```
+
+The announcer implementation lives in `src/presentation/` (not
+`infrastructure/discord/`) because it renders localized text through
+`discord_i18n`, and infrastructure may not import presentation
+(`tests/unit/test_architecture_boundaries.py`). It resolves the announcement
+locale itself: guild interface language, then the Discord guild locale, then
+`en-US`. Application never sees Discord locale data.
+
+"Absent means offline" is a Twitch Helix detail. The Twitch adapter converts
+absence into an explicit `None`, and the use case treats a missing key as
+unknown. This way a future push-based provider with a cold cache after a
+restart cannot read as "everyone went offline".
 
 The results are typed (`ChannelLookup`, `StatusBatch`, `AnnounceResult`), not
 dicts, as `docs/PROJECT_RULES.md` (Contracts) requires. `LiveStream` carries
@@ -100,26 +114,38 @@ table in application. Each provider validates its own name syntax inside
 
 ```
 stream_notification_settings
-  guild_id        BIGINT PRIMARY KEY
-  channel_id      BIGINT NOT NULL
-  updated_at      TIMESTAMPTZ NOT NULL DEFAULT now()
+  guild_id                  BIGINT PRIMARY KEY
+  announcement_channel_id   BIGINT NOT NULL
+  updated_at                TIMESTAMPTZ NOT NULL DEFAULT now()
 
 stream_subscriptions
-  guild_id            BIGINT NOT NULL
-  platform            TEXT   NOT NULL          -- no CHECK: new platforms need no migration
-  channel_id          TEXT   NOT NULL          -- platform's stable ID (Twitch user_id)
-  display_name        TEXT   NOT NULL
-  live_message_id     BIGINT NULL
-  live_channel_id     BIGINT NULL              -- where the announcement was posted
-  offline_misses      SMALLINT NOT NULL DEFAULT 0
-  added_by            BIGINT NOT NULL
-  added_at            TIMESTAMPTZ NOT NULL DEFAULT now()
-  PRIMARY KEY (guild_id, platform, channel_id)
-  INDEX (platform, channel_id)                 -- poller fan-out
+  guild_id              BIGINT NOT NULL
+  platform              TEXT   NOT NULL        -- no CHECK: new platforms need no migration
+  platform_channel_id   TEXT   NOT NULL        -- platform's stable ID (Twitch user_id)
+  display_name          TEXT   NOT NULL
+  live_message_id       BIGINT NULL
+  live_channel_id       BIGINT NULL            -- Discord channel the announcement was posted in
+  offline_misses        SMALLINT NOT NULL DEFAULT 0
+  added_by              BIGINT NOT NULL
+  added_at              TIMESTAMPTZ NOT NULL DEFAULT now()
+  PRIMARY KEY (guild_id, platform, platform_channel_id)
+  INDEX (platform, platform_channel_id)        -- poller fan-out
 ```
 
-`live_channel_id` satisfies "delete from the channel it was posted in".
-`channel_id` is TEXT because YouTube IDs are strings.
+Column names keep Discord channels (`announcement_channel_id`,
+`live_channel_id`) and platform channels (`platform_channel_id`) apart, because
+renaming a column later would need a migration. `live_channel_id` satisfies
+"delete from the channel it was posted in". `platform_channel_id` is TEXT
+because YouTube IDs are strings.
+
+- `RemoveStreamer` resolves the input through the provider to get
+  `platform_channel_id`. It never matches the stored `display_name`, which is
+  stale after an offline rename and can differ from the login.
+- The `record_*` methods update existing rows only. They never re-create a
+  registration that `/streams remove` deleted while a post was in flight: in
+  Postgres the `UPDATE` matches no row, and the JSON repo behaves the same way.
+  The JSON repo does not read-modify-write across an `await`. A per-guild
+  `asyncio.Lock` serializes its writes.
 
 JSON backend: one file per guild,
 `<CONFIG_STORAGE_DIR>/stream_notifications/<guild_id>.json`, written atomically
@@ -134,7 +160,8 @@ for platform, refs in subs.by_platform():
     batch = providers[platform].live_status(refs)
     if batch.failed: log; continue             # spec: provider failure = no changes
     for (guild, sub) in subs[platform]:
-        live = batch.status[sub.channel_id]
+        if sub.platform_channel_id not in batch.status: continue   # unknown: no change
+        live = batch.status[sub.platform_channel_id]
         match (sub.is_announced, live):
           (False, live)   -> if guild has channel: announcer.post -> record_announced
           (True,  live)   -> if offline_misses>0: reset; refresh display_name
@@ -187,9 +214,10 @@ feature stays disabled. The bot is not blocked.
   Push delivery remains possible behind the same provider contract.
 - [Twitch outage looks like "everyone went offline"] → Failed batches are not
   observations (spec). Only successful checks count misses.
-- [Partial batch: a channel missing from a successful response] → Treated as
-  offline. Helix omits offline streams by design, so absence is the offline
-  signal.
+- [Partial batch: a channel missing from a successful response] → The Twitch
+  adapter maps absence to `None` (offline), because Helix omits offline streams
+  by design. Inside the use case, a missing key means unknown and causes no
+  change (D2).
 - [Rate limit] → Distinct channels / 100 calls per check. 50 registrations ×
   N guilds deduplicated, far under Helix's ~800 req/min app limit.
 - [JSON torn writes on the VM] → Atomic replace (D4).
