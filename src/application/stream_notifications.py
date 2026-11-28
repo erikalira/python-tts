@@ -8,6 +8,7 @@ Discord, Twitch or storage details.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import re
 from collections import defaultdict
@@ -338,7 +339,13 @@ class AddStreamerResult:
 
 
 class AddStreamer:
-    """Register a streamer for a server after confirming the channel exists."""
+    """Register a streamer for a server after confirming the channel exists.
+
+    The cap check and the insert run under a per-guild lock, so overlapping
+    ``/streams add`` commands cannot both pass the count before either inserts.
+    The lock is in-process: it holds because the bot runs one process with one
+    instance of this use case.
+    """
 
     def __init__(
         self,
@@ -349,6 +356,7 @@ class AddStreamer:
         self._repository = repository
         self._providers = providers
         self._max_subscriptions = max_subscriptions_per_guild
+        self._guild_locks: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
 
     async def execute(self, guild_id: int, added_by: int, raw: str) -> AddStreamerResult:
         parsed = parse_streamer_input(raw)
@@ -366,21 +374,24 @@ class AddStreamer:
             return AddStreamerResult(AddStreamerStatus.NOT_FOUND)
 
         ref = lookup.ref
-        existing = await self._repository.list_subscriptions(guild_id)
-        if any(sub.platform == ref.platform and sub.platform_channel_id == ref.platform_channel_id for sub in existing):
-            return AddStreamerResult(AddStreamerStatus.ALREADY_REGISTERED, ref)
-        if len(existing) >= self._max_subscriptions:
-            return AddStreamerResult(AddStreamerStatus.LIMIT_REACHED, ref, limit=self._max_subscriptions)
+        async with self._guild_locks[guild_id]:
+            existing = await self._repository.list_subscriptions(guild_id)
+            if any(
+                sub.platform == ref.platform and sub.platform_channel_id == ref.platform_channel_id for sub in existing
+            ):
+                return AddStreamerResult(AddStreamerStatus.ALREADY_REGISTERED, ref)
+            if len(existing) >= self._max_subscriptions:
+                return AddStreamerResult(AddStreamerStatus.LIMIT_REACHED, ref, limit=self._max_subscriptions)
 
-        stored = await self._repository.add_subscription(
-            StreamSubscription(
-                guild_id=guild_id,
-                platform=ref.platform,
-                platform_channel_id=ref.platform_channel_id,
-                display_name=ref.display_name,
-                added_by=added_by,
+            stored = await self._repository.add_subscription(
+                StreamSubscription(
+                    guild_id=guild_id,
+                    platform=ref.platform,
+                    platform_channel_id=ref.platform_channel_id,
+                    display_name=ref.display_name,
+                    added_by=added_by,
+                )
             )
-        )
         if not stored:
             # Lost a race with a concurrent identical /streams add.
             return AddStreamerResult(AddStreamerStatus.ALREADY_REGISTERED, ref)
