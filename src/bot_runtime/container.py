@@ -5,6 +5,8 @@ import inspect
 import logging
 import os
 import uuid
+from collections.abc import Mapping
+from types import MappingProxyType
 from typing import Any, cast
 
 import discord
@@ -72,7 +74,7 @@ class Container:
     # Present only when Twitch credentials are configured. Class-level defaults
     # keep the "feature off" state valid for every code path that reads them.
     stream_poller: StreamPoller | None = None
-    twitch_provider: TwitchStreamStatusProvider | None = None
+    stream_providers: Mapping[str, TwitchStreamStatusProvider] = MappingProxyType({})
 
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -236,13 +238,15 @@ class Container:
             return None
 
         repository = self._build_stream_notification_repository(config)
-        self.twitch_provider = TwitchStreamStatusProvider(
+        # Built once; the commands, the poller and shutdown all use this mapping.
+        twitch = TwitchStreamStatusProvider(
             client_id=config.twitch_client_id or "",
             client_secret=config.twitch_client_secret or "",
         )
-        providers = {self.twitch_provider.platform: self.twitch_provider}
+        providers = {twitch.platform: twitch}
+        self.stream_providers = providers
         announcer = DiscordStreamAnnouncer(self.discord_client, self.interface_language_use_case)
-        self.stream_poller = StreamPoller(PollStreamsOnce(repository, providers, announcer))
+        self.stream_poller = StreamPoller(PollStreamsOnce(repository, providers, announcer), platforms=tuple(providers))
         return StreamCommandUseCases(
             configure_channel=ConfigureStreamsChannel(repository),
             add_streamer=AddStreamer(
@@ -388,8 +392,8 @@ class Container:
             await self.queue_worker.stop()
         if self.stream_poller is not None:
             await self.stream_poller.stop()
-        if self.twitch_provider is not None:
-            await self.twitch_provider.aclose()
+        for provider in self.stream_providers.values():
+            await provider.aclose()
         close_queue = getattr(self.audio_queue, "aclose", None)
         if callable(close_queue):
             close_result = close_queue()

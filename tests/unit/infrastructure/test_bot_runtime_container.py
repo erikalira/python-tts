@@ -188,7 +188,7 @@ class TestStreamNotificationsWiring:
         container = Container(Config(env_file=_write_env(tmp_path)))
 
         assert container.stream_poller is None
-        assert container.twitch_provider is None
+        assert not container.stream_providers
         assert _streams_group(container) is not None
         assert container.discord_commands._streams_handler._use_cases is None
         assert not (tmp_path / "configs" / "stream_notifications").exists()
@@ -210,6 +210,7 @@ class TestStreamNotificationsWiring:
         # One repository instance and one provider map are shared by commands and poller.
         assert use_cases.add_streamer._repository is container.stream_poller._poll._repository
         assert set(use_cases.add_streamer._providers) == {"twitch"}
+        assert use_cases.add_streamer._providers is container.stream_providers
         assert use_cases.remove_streamer._repository is container.stream_poller._poll._repository
         assert use_cases.remove_streamer._announcer is container.stream_poller._poll._announcer
 
@@ -267,12 +268,14 @@ class TestStreamPollerLifecycle:
         container.queue_worker = Mock(is_running=Mock(return_value=False))
         container.audio_queue = type("Queue", (), {})()
         container.stream_poller = Mock(stop=AsyncMock())
-        container.twitch_provider = Mock(aclose=AsyncMock())
+        first, second = Mock(aclose=AsyncMock()), Mock(aclose=AsyncMock())
+        container.stream_providers = {"twitch": first, "other": second}
 
         await Container.shutdown(container)
 
         container.stream_poller.stop.assert_awaited_once()
-        container.twitch_provider.aclose.assert_awaited_once()
+        first.aclose.assert_awaited_once()
+        second.aclose.assert_awaited_once()
 
     async def test_on_ready_starts_the_poller_next_to_the_queue_worker(self, tmp_path):
         from src.bot_runtime.settings import Config

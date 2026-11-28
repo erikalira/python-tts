@@ -20,7 +20,7 @@ from src.application.stream_notifications import (
     DeleteOutcome,
     LiveStream,
 )
-from src.presentation.discord_i18n import DiscordLocaleResolver, DiscordMessageCatalog
+from src.presentation.discord_i18n import DiscordLocaleResolver, DiscordMessageCatalog, escape_user_text
 
 logger = logging.getLogger(__name__)
 
@@ -111,15 +111,17 @@ class DiscordStreamAnnouncer:
 
     def _build_embed(self, stream: LiveStream, locale: str) -> discord.Embed:
         embed = discord.Embed(
-            title=self._messages.text("streams.announce.title", locale, name=stream.display_name)[:_EMBED_TITLE_LIMIT],
-            description=stream.title[:_EMBED_DESCRIPTION_LIMIT] or None,
+            title=self._messages.text("streams.announce.title", locale, name=escape_user_text(stream.display_name))[
+                :_EMBED_TITLE_LIMIT
+            ],
+            description=escape_user_text(stream.title)[:_EMBED_DESCRIPTION_LIMIT] or None,
             url=stream.url,
             color=_LIVE_COLOR,
         )
         if stream.category:
             embed.add_field(
                 name=self._messages.text("streams.announce.category", locale),
-                value=stream.category[:1024],
+                value=escape_user_text(stream.category)[:1024],
                 inline=True,
             )
         embed.add_field(name=self._messages.text("streams.announce.watch", locale), value=stream.url, inline=True)

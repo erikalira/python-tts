@@ -334,12 +334,24 @@ docker compose --env-file .env.runtime -f compose.yaml logs --since 15m bot | gr
 | `Could not post announcement ... channel_missing` | the announcement channel was deleted | run `/streams set-channel` |
 | `Not allowed to delete announcement` | bot cannot delete its own message in that channel | restore the channel permissions; the state was cleared so future streams still announce |
 | `Posted announcement ... but could not persist it` | the message was posted but the state write failed | check disk space or database health; one duplicate may follow |
+| `Check failed; will retry next interval` with `relation "stream_subscriptions" does not exist` | `003_stream_notifications.sql` was not applied on an existing Postgres (initdb runs only on an empty volume) | `psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f deploy/postgres/003_stream_notifications.sql`; the next check recovers without a restart |
 
 ### Recover
 
 A stale announcement can be deleted by hand. The bot treats a message deleted by a moderator as already gone and
 clears its state on the next offline check. Changing credentials means changing the container environment, so
 redeploy (`vm-deploy.sh <tag>`); permission fixes in Discord take effect on the next check without a restart.
+
+### Roll back
+
+Roll the image back with `vm-deploy.sh --rollback` (or the previous tag). The old image ignores the new tables and
+the Twitch variables, so leaving `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` in `.env.runtime` is harmless.
+Announcements already posted stay in their channels until deleted by hand. Dropping the tables is optional and
+loses only registrations and live message IDs:
+
+```sql
+DROP TABLE stream_subscriptions, stream_notification_settings;
+```
 
 ### Follow-Up
 

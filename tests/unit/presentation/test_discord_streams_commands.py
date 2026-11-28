@@ -505,7 +505,7 @@ async def test_announcement_embed_has_name_title_category_and_link():
 
     assert result.posted and (result.message_id, result.channel_id) == (900, 55)
     embed = channel.send.await_args.kwargs["embed"]
-    assert embed.title == "🔴 ilra_tv is live!"
+    assert embed.title == "🔴 ilra\\_tv is live!"  # markdown characters in the name are escaped
     assert embed.description == "Speedrun night"
     assert embed.url == "https://www.twitch.tv/ilra_tv"
     assert {field.name: field.value for field in embed.fields} == {
@@ -532,7 +532,7 @@ async def test_announcement_uses_portuguese_when_the_server_interface_language_i
     await announcer.post(100, 55, stream())
 
     embed = channel.send.await_args.kwargs["embed"]
-    assert embed.title == "🔴 ilra_tv está ao vivo!"
+    assert embed.title == "🔴 ilra\\_tv está ao vivo!"
     assert [field.name for field in embed.fields] == ["Categoria", "Assistir"]
 
 
@@ -659,3 +659,64 @@ async def test_delete_maps_channel_lookup_errors(error, expected):
     client.fetch_channel = AsyncMock(side_effect=error)
 
     assert await announcer.delete(55, 900) is expected
+
+
+# --------------------------------------------------------------------------- #
+# Third-party text and error logging
+# --------------------------------------------------------------------------- #
+
+DSN_ERROR = "could not connect to postgresql://user:hunter2@db.internal/tts"
+
+
+def assert_logged_class_only(caplog, secret="hunter2"):
+    assert secret not in caplog.text
+    assert "RuntimeError" in caplog.text
+    assert all(record.exc_info is None for record in caplog.records)
+
+
+async def test_stream_title_markdown_and_links_are_escaped_in_the_announcement():
+    channel, _ = messageable()
+    announcer, _ = announcer_for(channel)
+
+    await announcer.post(
+        100,
+        55,
+        stream(title="[x](https://evil.example) **hi**", display_name="[a](https://evil.example)", category="*c*"),
+    )
+
+    embed = channel.send.await_args.kwargs["embed"]
+    assert embed.description == r"\[x](https://evil.example) \*\*hi\*\*"
+    assert embed.title == "🔴 \\[a](https://evil.example) is live!"
+    assert next(f.value for f in embed.fields if f.name == "Category") == r"\*c\*"
+
+
+async def test_display_name_is_escaped_in_add_and_remove_replies(handler, use_cases):
+    evil = ChannelRef("twitch", "111", "[x](https://evil.example)")
+    use_cases.add_streamer.execute.return_value = AddStreamerResult(AddStreamerStatus.ADDED, evil)
+    use_cases.remove_streamer.execute.return_value = RemoveStreamerResult(RemoveStreamerStatus.REMOVED, evil)
+
+    added, removed = interaction(), interaction()
+    await handler.handle_add(added, "x", "en-US")
+    await handler.handle_remove(removed, "twitch:111", "en-US")
+
+    assert r"\[x](https://evil.example)" in reply_text(added)
+    assert r"\[x](https://evil.example)" in reply_text(removed)
+
+
+async def test_command_failure_logs_only_the_exception_class(handler, use_cases, caplog):
+    use_cases.add_streamer.execute.side_effect = RuntimeError(DSN_ERROR)
+
+    with caplog.at_level("ERROR"):
+        await handler.handle_add(interaction(), "ilra", "en-US")
+
+    assert_logged_class_only(caplog)
+
+
+async def test_autocomplete_and_list_failures_log_only_the_exception_class(handler, use_cases, caplog):
+    use_cases.list_streamers.execute.side_effect = RuntimeError(DSN_ERROR)
+
+    with caplog.at_level("ERROR"):
+        assert await handler.autocomplete_registrations(interaction(), "") == []
+        await handler.handle_list(interaction(), "en-US")
+
+    assert_logged_class_only(caplog)

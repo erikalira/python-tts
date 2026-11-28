@@ -150,7 +150,9 @@ class TwitchStreamStatusProvider:
     # -- contract ----------------------------------------------------------- #
 
     async def resolve_channel(self, raw: str) -> ChannelLookup:
-        login = raw.strip().lstrip("@")
+        # ``raw`` is a bare login or the URL path (``ilra``, ``ilra/videos``): the
+        # login is the first path segment.
+        login = raw.strip().strip("/").split("/", 1)[0].lstrip("@")
         if not _LOGIN.match(login):
             return ChannelLookup.not_found()
         try:

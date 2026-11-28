@@ -148,6 +148,12 @@ services:
       TTS_VOICE_ID: ${TTS_VOICE_ID:-roa/pt-br}
       TTS_RATE: ${TTS_RATE:-180}
       MAX_TEXT_LENGTH: ${MAX_TEXT_LENGTH:-500}
+      # Optional providers: empty means disabled. Only variables listed here reach the container.
+      FISH_AUDIO: ${FISH_AUDIO:-}
+      FISH_AUDIO_MODEL: ${FISH_AUDIO_MODEL:-s2.1-pro-free}
+      TWITCH_CLIENT_ID: ${TWITCH_CLIENT_ID:-}
+      TWITCH_CLIENT_SECRET: ${TWITCH_CLIENT_SECRET:-}
+      STREAM_MAX_SUBSCRIPTIONS_PER_GUILD: ${STREAM_MAX_SUBSCRIPTIONS_PER_GUILD:-}
       TTS_QUEUE_BACKEND: ${TTS_QUEUE_BACKEND:-redis}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}
