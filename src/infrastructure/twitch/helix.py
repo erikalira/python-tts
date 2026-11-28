@@ -29,7 +29,7 @@ from src.application.stream_notifications import (
 logger = logging.getLogger(__name__)
 
 PLATFORM = "twitch"
-TOKEN_URL = "https://id.twitch.tv/oauth2/token"
+TOKEN_URL = "https://id.twitch.tv/oauth2/token"  # nosec B105 - public OAuth endpoint, not a credential
 HELIX_URL = "https://api.twitch.tv/helix"
 MAX_IDS_PER_REQUEST = 100
 REQUEST_TIMEOUT_SECONDS = 10.0

@@ -367,11 +367,9 @@ class PostgreSQLStreamNotificationRepository:
     ) -> StreamSubscription | None:
         _, row = await asyncio.to_thread(
             self._write,
-            f"""
-            DELETE FROM stream_subscriptions
-            WHERE guild_id = %s AND platform = %s AND platform_channel_id = %s
-            RETURNING {_SUBSCRIPTION_COLUMNS}
-            """,
+            "DELETE FROM stream_subscriptions"  # nosec B608 - interpolates only the constant column list
+            " WHERE guild_id = %s AND platform = %s AND platform_channel_id = %s"
+            f" RETURNING {_SUBSCRIPTION_COLUMNS}",
             (guild_id, platform, platform_channel_id),
             fetch=True,
         )
@@ -380,7 +378,7 @@ class PostgreSQLStreamNotificationRepository:
     async def list_subscriptions(self, guild_id: int) -> list[StreamSubscription]:
         rows = await asyncio.to_thread(
             self._read,
-            f"SELECT {_SUBSCRIPTION_COLUMNS} FROM stream_subscriptions WHERE guild_id = %s",
+            f"SELECT {_SUBSCRIPTION_COLUMNS} FROM stream_subscriptions WHERE guild_id = %s",  # nosec B608 - constant columns
             (guild_id,),
             many=True,
         )
@@ -389,7 +387,7 @@ class PostgreSQLStreamNotificationRepository:
     async def list_all_subscriptions(self) -> dict[SubscriptionKey, list[StreamSubscription]]:
         rows = await asyncio.to_thread(
             self._read,
-            f"SELECT {_SUBSCRIPTION_COLUMNS} FROM stream_subscriptions",
+            f"SELECT {_SUBSCRIPTION_COLUMNS} FROM stream_subscriptions",  # nosec B608 - constant column list
             (),
             many=True,
         )
