@@ -100,6 +100,17 @@ for key in DISCORD_TOKEN BOT_SPEAK_TOKEN BOT_IMAGE; do
   [ -n "${value}" ] || fail "${key} is empty in ${ENV_FILE}. Fill it in before bootstrapping."
 done
 
+# Optional keys: never required here, so a deployment without live-stream
+# notifications still bootstraps. The bot needs both Twitch values or neither;
+# a lone one disables the feature, so say so now instead of after the deploy.
+twitch_id="$(sed -n "s/^[[:space:]]*TWITCH_CLIENT_ID=//p" "${ENV_FILE}" | tail -n 1 | tr -d '\r')"
+twitch_secret="$(sed -n "s/^[[:space:]]*TWITCH_CLIENT_SECRET=//p" "${ENV_FILE}" | tail -n 1 | tr -d '\r')"
+if [ -n "${twitch_id}" ] && [ -z "${twitch_secret}" ]; then
+  log "WARNING: TWITCH_CLIENT_ID is set but TWITCH_CLIENT_SECRET is empty; stream notifications will stay disabled."
+elif [ -z "${twitch_id}" ] && [ -n "${twitch_secret}" ]; then
+  log "WARNING: TWITCH_CLIENT_SECRET is set but TWITCH_CLIENT_ID is empty; stream notifications will stay disabled."
+fi
+
 if grep -Eq '^[[:space:]]*BOT_SPEAK_TOKEN=(change_me|changeme)$' "${ENV_FILE}"; then
   fail "BOT_SPEAK_TOKEN still holds a placeholder. Generate one with: openssl rand -hex 32"
 fi

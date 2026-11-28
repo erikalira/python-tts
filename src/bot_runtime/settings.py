@@ -8,6 +8,7 @@ from typing import overload
 
 from dotenv import dotenv_values, load_dotenv
 
+from src.application.stream_notifications import DEFAULT_MAX_SUBSCRIPTIONS_PER_GUILD
 from src.core.entities import (
     DEFAULT_FISH_AUDIO_MODEL,
     SUPPORTED_TTS_ENGINES,
@@ -20,6 +21,8 @@ from src.core.timeouts import (
     DEFAULT_DISCORD_IDLE_DISCONNECT_TIMEOUT_SECONDS,
     DEFAULT_DISCORD_VOICE_CONNECTION_TIMEOUT_SECONDS,
 )
+
+logger = logging.getLogger(__name__)
 
 _LOADED_DOTENV_VALUES: dict[str, str] = {}
 
@@ -145,6 +148,28 @@ class Config:
             self._getenv("FISH_AUDIO_MODEL", DEFAULT_FISH_AUDIO_MODEL).strip() or DEFAULT_FISH_AUDIO_MODEL
         )
 
+        # Stream notifications. Both credentials are an app identity from
+        # dev.twitch.tv (not a user login); the feature is on only when both are
+        # set. A partial pair is a configuration error that disables the feature
+        # without blocking startup, so validate() deliberately does not check it.
+        self.twitch_client_id = self._normalized_optional(self._getenv("TWITCH_CLIENT_ID"))
+        self.twitch_client_secret = self._normalized_optional(self._getenv("TWITCH_CLIENT_SECRET"))
+        if bool(self.twitch_client_id) != bool(self.twitch_client_secret):
+            missing = "TWITCH_CLIENT_SECRET" if self.twitch_client_id else "TWITCH_CLIENT_ID"
+            logger.error(
+                "Stream notifications disabled: %s is not set. Set both TWITCH_CLIENT_ID and "
+                "TWITCH_CLIENT_SECRET, or neither.",
+                missing,
+            )
+        self.stream_max_subscriptions_per_guild = self._parse_positive_int(
+            "STREAM_MAX_SUBSCRIPTIONS_PER_GUILD", DEFAULT_MAX_SUBSCRIPTIONS_PER_GUILD
+        )
+
+    @property
+    def stream_notifications_enabled(self) -> bool:
+        """True only when both Twitch credentials are configured."""
+        return bool(self.twitch_client_id and self.twitch_client_secret)
+
     def validate(self) -> tuple[bool, str]:
         """Validate required configuration.
 
@@ -226,6 +251,19 @@ class Config:
 
     def _getenv(self, key: str, default: str | None = None) -> str | None:
         return self._env.get(key, default)
+
+    def _parse_positive_int(self, key: str, default: int) -> int:
+        raw_value = self._getenv(key)
+        if raw_value is None or not raw_value.strip():
+            return default
+        try:
+            value = int(raw_value.strip())
+        except ValueError:
+            value = 0
+        if value < 1:
+            logger.warning("Ignoring invalid %s=%r; using %s", key, raw_value, default)
+            return default
+        return value
 
     def _parse_csv(self, raw_value: str | None) -> tuple[str, ...]:
         if not raw_value:

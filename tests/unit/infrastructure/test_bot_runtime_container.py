@@ -7,6 +7,17 @@ import pytest
 from src.bot_runtime.container import Container
 
 
+@pytest.fixture(autouse=True)
+def restore_process_environment():
+    """Config loads .env values into os.environ; do not leak them into other test modules."""
+    import os
+
+    original_env = dict(os.environ)
+    yield
+    os.environ.clear()
+    os.environ.update(original_env)
+
+
 @pytest.mark.asyncio
 class TestContainer:
     async def test_sync_commands_once_only_calls_sync_on_first_attempt(self):
@@ -161,3 +172,118 @@ class TestContainerWiring:
         assert container.speak_controller._rate_limit_max_requests == 5
         assert container.speak_controller._max_text_length == 321
         assert container.speak_use_case._max_text_length == 321
+
+
+STREAM_CREDENTIALS = ["TWITCH_CLIENT_ID=test-id", "TWITCH_CLIENT_SECRET=test-secret"]
+
+
+def _streams_group(container):
+    return container.command_tree.get_command("streams")
+
+
+class TestStreamNotificationsWiring:
+    def test_without_credentials_the_commands_exist_but_nothing_runs(self, tmp_path):
+        from src.bot_runtime.settings import Config
+
+        container = Container(Config(env_file=_write_env(tmp_path)))
+
+        assert container.stream_poller is None
+        assert container.twitch_provider is None
+        assert _streams_group(container) is not None
+        assert container.discord_commands._streams_handler._use_cases is None
+        assert not (tmp_path / "configs" / "stream_notifications").exists()
+
+    def test_json_backend_wires_use_cases_and_poller(self, tmp_path):
+        from src.application.stream_notifications import PollStreamsOnce
+        from src.bot_runtime.settings import Config
+        from src.bot_runtime.stream_poller import StreamPoller
+        from src.infrastructure.persistence.stream_notifications import JSONStreamNotificationRepository
+
+        config = Config(env_file=_write_env(tmp_path, [*STREAM_CREDENTIALS, "STREAM_MAX_SUBSCRIPTIONS_PER_GUILD=7"]))
+        container = Container(config)
+
+        use_cases = container.discord_commands._streams_handler._use_cases
+        assert isinstance(container.stream_poller, StreamPoller)
+        assert isinstance(container.stream_poller._poll, PollStreamsOnce)
+        assert isinstance(use_cases.list_streamers._repository, JSONStreamNotificationRepository)
+        assert use_cases.add_streamer._max_subscriptions == 7
+        # One repository instance and one provider map are shared by commands and poller.
+        assert use_cases.add_streamer._repository is container.stream_poller._poll._repository
+        assert use_cases.add_streamer._providers is use_cases.remove_streamer._providers
+        assert set(use_cases.add_streamer._providers) == {"twitch"}
+        assert use_cases.remove_streamer._announcer is container.stream_poller._poll._announcer
+
+    def test_postgres_backend_wires_the_postgres_repository_without_connecting(self, tmp_path):
+        from src.bot_runtime.settings import Config
+        from src.infrastructure.persistence.stream_notifications import PostgreSQLStreamNotificationRepository
+
+        config = Config(
+            env_file=_write_env(
+                tmp_path,
+                [
+                    *STREAM_CREDENTIALS,
+                    "CONFIG_STORAGE_BACKEND=postgres",
+                    "DATABASE_URL=postgresql://u:p@localhost:1/db",
+                ],
+            )
+        )
+        container = Container(config)
+
+        repository = container.stream_poller._poll._repository
+        assert isinstance(repository, PostgreSQLStreamNotificationRepository)
+        assert repository._database_url == "postgresql://u:p@localhost:1/db"
+
+    def test_credentials_are_not_logged_while_wiring(self, tmp_path, caplog):
+        from src.bot_runtime.settings import Config
+
+        with caplog.at_level("DEBUG"):
+            Container(Config(env_file=_write_env(tmp_path, STREAM_CREDENTIALS)))
+
+        assert "test-secret" not in caplog.text
+
+
+@pytest.mark.asyncio
+class TestStreamPollerLifecycle:
+    async def test_poller_starts_once_across_reconnects(self):
+        container = Container.__new__(Container)
+        container.stream_poller = Mock()
+        container.stream_poller.start = AsyncMock()
+        container.stream_poller.is_running = Mock(side_effect=[False, True])
+
+        await Container._start_stream_poller_once(container)
+        await Container._start_stream_poller_once(container)
+
+        container.stream_poller.start.assert_awaited_once()
+
+    async def test_poller_is_not_started_without_credentials(self):
+        container = Container.__new__(Container)
+
+        await Container._start_stream_poller_once(container)
+
+        assert container.stream_poller is None
+
+    async def test_shutdown_stops_the_poller_and_closes_the_provider(self):
+        container = Container.__new__(Container)
+        container.queue_worker = Mock(is_running=Mock(return_value=False))
+        container.audio_queue = type("Queue", (), {})()
+        container.stream_poller = Mock(stop=AsyncMock())
+        container.twitch_provider = Mock(aclose=AsyncMock())
+
+        await Container.shutdown(container)
+
+        container.stream_poller.stop.assert_awaited_once()
+        container.twitch_provider.aclose.assert_awaited_once()
+
+    async def test_on_ready_starts_the_poller_next_to_the_queue_worker(self, tmp_path):
+        from src.bot_runtime.settings import Config
+
+        container = Container(Config(env_file=_write_env(tmp_path, STREAM_CREDENTIALS)))
+        container._sync_commands_once = AsyncMock()
+        container._start_queue_worker_once = AsyncMock()
+        container._start_stream_poller_once = AsyncMock()
+
+        await container.discord_client.on_ready()
+        await container.discord_client.on_ready()
+
+        assert container._start_queue_worker_once.await_count == 2
+        assert container._start_stream_poller_once.await_count == 2  # idempotence lives in the method

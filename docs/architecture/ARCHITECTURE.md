@@ -41,6 +41,20 @@ These diagrams are organized by layer and runtime context so they remain readabl
 - HTTP server: `src/infrastructure/http/server.py`
 - local HTTP bind defaults to `127.0.0.1`; to expose it externally during deployment, set `DISCORD_BOT_HOST=0.0.0.0`
 
+Stream notifications (bot runtime only) add these components:
+
+- `src/application/stream_notifications.py`: use cases (`ConfigureStreamsChannel`, `AddStreamer`,
+  `RemoveStreamer`, `ListStreamers`, `PollStreamsOnce`), typed results and the `StreamStatusProvider`,
+  `StreamNotificationRepository` and `StreamAnnouncer` protocols
+- `src/infrastructure/twitch/`: Twitch Helix provider (`aiohttp`, app access token)
+- `src/infrastructure/persistence/stream_notifications.py`: JSON and PostgreSQL repositories
+- `src/presentation/discord_stream_announcer.py`: Discord announcer (lives in presentation because it renders
+  localized text through `discord_i18n`)
+- `src/presentation/discord_command_handlers.py`: `/streams` handler
+- `src/bot_runtime/stream_poller.py`: interval loop started and stopped by the container
+
+See [RUNTIME_FLOWS.md](RUNTIME_FLOWS.md) for the poll cycle and announcement lifecycle.
+
 ## Main Structure
 
 ```text

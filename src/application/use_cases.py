@@ -7,6 +7,13 @@ file layout of ``src.application``.
 
 from src.application.interface_language_preferences import ConfigureInterfaceLanguageUseCase
 from src.application.speak_use_case import SpeakTextUseCase
+from src.application.stream_notifications import (
+    AddStreamer,
+    ConfigureStreamsChannel,
+    ListStreamers,
+    PollStreamsOnce,
+    RemoveStreamer,
+)
 from src.application.tts_config_use_case import ConfigureTTSUseCase
 from src.application.voice_channel_use_cases import (
     GetCurrentVoiceContextUseCase,
@@ -15,10 +22,15 @@ from src.application.voice_channel_use_cases import (
 )
 
 __all__ = [
+    "AddStreamer",
     "ConfigureInterfaceLanguageUseCase",
+    "ConfigureStreamsChannel",
     "ConfigureTTSUseCase",
     "GetCurrentVoiceContextUseCase",
     "JoinVoiceChannelUseCase",
     "LeaveVoiceChannelUseCase",
+    "ListStreamers",
+    "PollStreamsOnce",
+    "RemoveStreamer",
     "SpeakTextUseCase",
 ]

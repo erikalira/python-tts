@@ -52,6 +52,12 @@ Optional keys:
   the `fish-audio` TTS engine, and required at startup when the bot boots with
   `TTS_ENGINE=fish-audio`. The model identifier is not a secret and lives in the
   `bot-config` ConfigMap as `FISH_AUDIO_MODEL`.
+- `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET` - Twitch application credentials
+  (dev.twitch.tv, client-credentials grant) that enable `/streams` live
+  notifications. Set both or neither; with neither, the feature stays disabled
+  and the bot starts normally. Keep both in the Secret, never in the ConfigMap.
+  The Postgres schema for this feature is `003_stream_notifications.sql`; apply
+  it before rolling out the new image on an existing database.
 
 Use a sealed secret, external secret operator, CI-created Secret, or a private
 overlay that is not committed.

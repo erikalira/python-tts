@@ -81,6 +81,38 @@ Once the request reaches a use case in `src/application/`, the flow should be re
 3. `SpeakTextUseCase` in `src/application/` processes and queues the request
 4. Presentation maps the typed result back to Discord
 
+### Bot stream notifications (bot runtime only)
+
+Per-server live-stream announcements. Off unless both `TWITCH_CLIENT_ID` and
+`TWITCH_CLIENT_SECRET` are set; `/streams` is registered either way and replies
+"not configured" when the feature is off. The Desktop App does not take part.
+
+Management (`/streams set-channel | add | remove | list`):
+
+1. `DiscordStreamsCommandHandler` checks guild-only, Manage Server (except `list`) and feature-enabled
+2. `ConfigureStreamsChannel`, `AddStreamer`, `RemoveStreamer` and `ListStreamers` in
+   `src/application/stream_notifications.py` run against the `StreamNotificationRepository` and
+   `StreamStatusProvider` contracts
+3. `AddStreamer` and `RemoveStreamer` resolve the input through the platform provider to the platform's
+   stable channel ID; `RemoveStreamer` also deletes the active announcement through `StreamAnnouncer`
+
+Poll cycle (`StreamPoller` in `src/bot_runtime/`, started from `on_ready`, stopped in `Container.shutdown()`):
+
+1. The first check runs right after startup, then one check every 60 seconds. That first check is the restart
+   reconciliation: persisted state is compared with fresh platform state.
+2. `PollStreamsOnce` lists every registration grouped by `(platform, channel)` and asks each provider once per
+   group (`TwitchStreamStatusProvider`: Helix `GET /streams`, up to 100 IDs per call, app access token).
+3. A failed batch is not an observation: nothing changes and no offline miss is counted. A channel absent from a
+   successful batch is unknown and also changes nothing.
+4. Not announced and live: post one announcement (`DiscordStreamAnnouncer`, localized embed) in the server's
+   channel, then persist the message ID and the channel it was posted in.
+5. Announced and offline: count a miss; at two consecutive misses delete the message from the channel it was posted
+   in and clear the state. Seen live again before that: reset the counter, no repost.
+6. Each registration is processed in isolation, so one failing server cannot abort the cycle.
+
+State lives in `stream_notification_settings` and `stream_subscriptions` (Postgres) or
+`<CONFIG_STORAGE_DIR>/stream_notifications/<guild_id>.json` (JSON, atomic replace writes).
+
 ### Desktop hotkey to speech
 
 1. Hotkey capture happens in `src/desktop/services/`
