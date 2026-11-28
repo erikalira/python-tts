@@ -625,7 +625,9 @@ def _stream_env(tmp_path, *lines: str):
     return env_file
 
 
-def test_stream_notifications_are_off_by_default(tmp_path):
+def test_stream_notifications_are_off_by_default(tmp_path, monkeypatch):
+    monkeypatch.delenv("TWITCH_CLIENT_ID", raising=False)
+    monkeypatch.delenv("TWITCH_CLIENT_SECRET", raising=False)
     config = Config(env_file=_stream_env(tmp_path))
 
     assert config.twitch_client_id is None
@@ -658,7 +660,11 @@ def test_stream_notifications_enable_with_both_credentials_and_strip_them(tmp_pa
         (["TWITCH_CLIENT_SECRET=only-secret"], "TWITCH_CLIENT_ID"),
     ],
 )
-def test_a_partial_twitch_pair_disables_the_feature_without_failing_startup(tmp_path, caplog, lines, missing):
+def test_a_partial_twitch_pair_disables_the_feature_without_failing_startup(
+    tmp_path, caplog, lines, missing, monkeypatch
+):
+    monkeypatch.delenv("TWITCH_CLIENT_ID", raising=False)
+    monkeypatch.delenv("TWITCH_CLIENT_SECRET", raising=False)
     with caplog.at_level("ERROR"):
         config = Config(env_file=_stream_env(tmp_path, *lines))
 

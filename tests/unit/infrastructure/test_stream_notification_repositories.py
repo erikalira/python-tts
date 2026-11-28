@@ -194,9 +194,11 @@ async def test_json_list_all_groups_by_platform_and_channel_across_guilds(repo, 
 async def test_json_offline_misses_are_capped(repo):
     await repo.add_subscription(sub())
     await repo.record_announced(1, "twitch", "111", 55, 77, "ilra")
+    last: int | None = None
     for _ in range(module._MAX_OFFLINE_MISSES + 5):
         last = await repo.record_offline_miss(1, "twitch", "111")
 
+    assert last is not None
     assert last == module._MAX_OFFLINE_MISSES
 
 

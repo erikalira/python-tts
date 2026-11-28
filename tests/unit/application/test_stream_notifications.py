@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
+from typing import cast
 
 import pytest
 
@@ -24,6 +25,7 @@ from src.application.stream_notifications import (
     RemoveStreamer,
     RemoveStreamerStatus,
     StatusBatch,
+    StreamNotificationRepository,
     StreamSubscription,
     parse_streamer_input,
 )
@@ -283,7 +285,9 @@ async def test_add_reports_already_registered_when_the_store_loses_a_race(provid
         async def add_subscription(self, subscription):
             return False
 
-    result = await AddStreamer(RacingRepo(), {"twitch": provider}).execute(1, 9, "ilra")
+    result = await AddStreamer(cast(StreamNotificationRepository, RacingRepo()), {"twitch": provider}).execute(
+        1, 9, "ilra"
+    )
 
     assert result.status is AddStreamerStatus.ALREADY_REGISTERED
 
@@ -308,6 +312,7 @@ async def test_remove_renamed_streamer_by_stored_identity(repo, announcer):
     result = await RemoveStreamer(repo, announcer).execute(1, "twitch", "111")
 
     assert result.status is RemoveStreamerStatus.REMOVED
+    assert result.ref is not None
     assert result.ref.display_name == "old_name"
     assert announcer.deletes == []
 

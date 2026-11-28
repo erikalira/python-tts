@@ -1,5 +1,6 @@
 """Tests for bot runtime container behavior."""
 
+from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -182,9 +183,11 @@ def _streams_group(container):
 
 
 class TestStreamNotificationsWiring:
-    def test_without_credentials_the_commands_exist_but_nothing_runs(self, tmp_path):
+    def test_without_credentials_the_commands_exist_but_nothing_runs(self, tmp_path, monkeypatch):
         from src.bot_runtime.settings import Config
 
+        monkeypatch.delenv("TWITCH_CLIENT_ID", raising=False)
+        monkeypatch.delenv("TWITCH_CLIENT_SECRET", raising=False)
         container = Container(Config(env_file=_write_env(tmp_path)))
 
         assert container.stream_poller is None
@@ -198,23 +201,26 @@ class TestStreamNotificationsWiring:
         from src.bot_runtime.settings import Config
         from src.bot_runtime.stream_poller import StreamPoller
         from src.infrastructure.persistence.stream_notifications import JSONStreamNotificationRepository
+        from src.presentation.discord_command_handlers import StreamCommandUseCases
 
         config = Config(env_file=_write_env(tmp_path, [*STREAM_CREDENTIALS, "STREAM_MAX_SUBSCRIPTIONS_PER_GUILD=7"]))
         container = Container(config)
 
         use_cases = container.discord_commands._streams_handler._use_cases
         assert isinstance(container.stream_poller, StreamPoller)
-        assert isinstance(container.stream_poller._poll, PollStreamsOnce)
+        assert isinstance(use_cases, StreamCommandUseCases)
+        poll = cast(PollStreamsOnce, container.stream_poller._poll)
         assert isinstance(use_cases.list_streamers._repository, JSONStreamNotificationRepository)
         assert use_cases.add_streamer._max_subscriptions == 7
         # One repository instance and one provider map are shared by commands and poller.
-        assert use_cases.add_streamer._repository is container.stream_poller._poll._repository
+        assert use_cases.add_streamer._repository is poll._repository
         assert set(use_cases.add_streamer._providers) == {"twitch"}
         assert use_cases.add_streamer._providers is container.stream_providers
-        assert use_cases.remove_streamer._repository is container.stream_poller._poll._repository
-        assert use_cases.remove_streamer._announcer is container.stream_poller._poll._announcer
+        assert use_cases.remove_streamer._repository is poll._repository
+        assert use_cases.remove_streamer._announcer is poll._announcer
 
     def test_postgres_backend_wires_the_postgres_repository_without_connecting(self, tmp_path):
+        from src.application.stream_notifications import PollStreamsOnce
         from src.bot_runtime.settings import Config
         from src.infrastructure.persistence.stream_notifications import PostgreSQLStreamNotificationRepository
 
@@ -230,7 +236,10 @@ class TestStreamNotificationsWiring:
         )
         container = Container(config)
 
-        repository = container.stream_poller._poll._repository
+        poller = container.stream_poller
+        assert poller is not None
+        poll = cast(PollStreamsOnce, poller._poll)
+        repository = poll._repository
         assert isinstance(repository, PostgreSQLStreamNotificationRepository)
         assert repository._database_url == "postgresql://u:p@localhost:1/db"
 
@@ -285,8 +294,9 @@ class TestStreamPollerLifecycle:
         container._start_queue_worker_once = AsyncMock()
         container._start_stream_poller_once = AsyncMock()
 
-        await container.discord_client.on_ready()
-        await container.discord_client.on_ready()
+        client = cast(Any, container.discord_client)
+        await client.on_ready()
+        await client.on_ready()
 
         assert container._start_queue_worker_once.await_count == 2
         assert container._start_stream_poller_once.await_count == 2  # idempotence lives in the method

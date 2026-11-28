@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
 import discord
@@ -363,7 +364,9 @@ async def test_remove_autocomplete_is_empty_when_disabled_outside_a_server_or_fa
 
 
 def test_remove_streamer_option_is_a_string_with_autocomplete(use_cases):
-    group = build_real_commands(use_cases).get_command("streams")
+    group_result = build_real_commands(use_cases).get_command("streams")
+    assert isinstance(group_result, app_commands.Group)
+    group = cast(Any, group_result)
     remove = next(command for command in group.commands if command.name == "remove")
 
     (parameter,) = remove.parameters
@@ -404,7 +407,9 @@ def test_streams_group_is_registered_with_and_without_the_feature(use_cases, ena
 
 
 def test_set_channel_channel_option_is_optional_and_text_only(use_cases):
-    group = build_real_commands(use_cases).get_command("streams")
+    group_result = build_real_commands(use_cases).get_command("streams")
+    assert isinstance(group_result, app_commands.Group)
+    group = cast(Any, group_result)
     set_channel = next(command for command in group.commands if command.name == "set-channel")
 
     (parameter,) = set_channel.parameters
@@ -441,8 +446,9 @@ async def test_command_callbacks_delegate_to_the_handler_with_the_resolved_local
     item.locale = discord.Locale.brazil_portuguese
     item.guild_locale = discord.Locale.brazil_portuguese
 
+    assert isinstance(group, app_commands.Group)
     list_command = next(command for command in group.commands if command.name == "list")
-    await list_command.callback(item)
+    await cast(Any, list_command).callback(item)
 
     embed = item.response.send_message.await_args.kwargs["embed"]
     assert embed.title == "Streamers registrados"
@@ -468,14 +474,26 @@ def stream(**overrides) -> LiveStream:
 
 
 class FakeLanguageRepo:
-    def __init__(self, guild_language=None):
+    def __init__(self, guild_language: str | None = None) -> None:
         self.guild_language = guild_language
 
-    def get_guild_language(self, guild_id):
+    def get_guild_language(self, guild_id: int) -> str | None:
         return self.guild_language
 
-    def get_user_language(self, guild_id, user_id):
+    def get_user_language(self, guild_id: int, user_id: int) -> str | None:
         return None
+
+    async def set_user_language(self, guild_id: int, user_id: int, locale: str) -> bool:
+        return False
+
+    async def set_guild_language(self, guild_id: int, locale: str) -> bool:
+        return False
+
+    async def delete_user_language(self, guild_id: int, user_id: int) -> bool:
+        return False
+
+    async def delete_guild_language(self, guild_id: int) -> bool:
+        return False
 
 
 def announcer_for(channel, guild_locale=discord.Locale.american_english, guild_language=None, *, found=True):
