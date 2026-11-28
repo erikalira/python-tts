@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections import defaultdict
 from collections.abc import Sequence
 from dataclasses import replace
@@ -278,6 +279,26 @@ async def test_add_respects_the_per_guild_cap(repo, provider):
     assert capped.limit == 1
     assert (1, "twitch", "222") not in repo.subs
     assert other_guild.status is AddStreamerStatus.ADDED
+
+
+async def test_concurrent_adds_cannot_exceed_the_per_guild_cap(provider):
+    class YieldingRepo(FakeRepo):
+        # Suspend between the count read and the insert, as real storage does.
+        async def list_subscriptions(self, guild_id):
+            result = await super().list_subscriptions(guild_id)
+            await asyncio.sleep(0)
+            return result
+
+    repo = YieldingRepo()
+    provider.channels["other"] = ChannelRef("twitch", "222", "other")
+    use_case = AddStreamer(
+        cast(StreamNotificationRepository, repo), {"twitch": provider}, max_subscriptions_per_guild=1
+    )
+
+    results = await asyncio.gather(use_case.execute(1, 9, "ilra"), use_case.execute(1, 9, "other"))
+
+    assert sorted(r.status for r in results) == sorted([AddStreamerStatus.ADDED, AddStreamerStatus.LIMIT_REACHED])
+    assert len(repo.subs) == 1
 
 
 async def test_add_reports_already_registered_when_the_store_loses_a_race(provider):
