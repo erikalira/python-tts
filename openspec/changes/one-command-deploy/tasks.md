@@ -17,3 +17,18 @@
 - [ ] 3.2 `shellcheck` on all deploy scripts (CI `iac.yml`, or `koalaman/shellcheck:stable` locally)
 - [ ] 3.3 Maintainer runs a real redeploy of the current tag (`deploy-gcp.sh v1.4.0`) or `--rollback` through IAP
 - [ ] 3.4 First real `release.sh` run on the next version bump
+- [ ] 3.5 Maintainer runs `vm-bootstrap-env.sh --iap` once against the real host with a dummy env file (confirms gcloud forwards stdin byte-for-byte)
+
+## 4. Bootstrap over IAP (added after Pipe's review)
+
+- [x] 4.1 `vm-bootstrap-env.sh --iap`; uploads streamed over stdin under `umask 077` (no scp); values escaped with `%q`
+- [x] 4.2 Validate `--app-dir`, non-recursive `chown` on `APP_DIR`, reject `--host`/`RELEASE_REMOTE` starting with `-`
+- [x] 4.3 `release.sh` tags the verified `origin/main` SHA explicitly
+- [x] 4.4 `infra/environments/gcp/outputs.tf` `ssh_command` in IAP form; "Known gap" removed from the guide
+
+## 5. Follow-ups from Gard's review (not in this change)
+
+- [ ] 5.1 Host keys: enable `enable-guest-attributes` on the instance so gcloud pins the key from the first connection, and consider `--strict-host-key-checking=yes`
+- [ ] 5.2 `--quiet` generates `~/.ssh/google_compute_engine` without a passphrase: generate the key beforehand, with a passphrase
+- [ ] 5.3 `release.sh`: check that CI is green on the commit before tagging
+- [ ] 5.4 `variables.tf`: `ssh_allowed_cidrs` description mentions IAP; check whether a `validation` block rejects `0.0.0.0/0`
