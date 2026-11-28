@@ -22,6 +22,17 @@ REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
 VERSION_FILE="${REPO_ROOT}/src/__version__.py"
 REMOTE="${RELEASE_REMOTE:-origin}"
 BRANCH="main"
+# Set by preflight: the commit verified to be origin/main, and the one tagged.
+RELEASE_SHA=""
+
+# git fetch/ls-remote/push have no portable end-of-options marker for the
+# remote, so a value that could be read as an option is rejected instead.
+case "${REMOTE}" in
+  "" | -*)
+    printf '[release] ERROR: Invalid RELEASE_REMOTE "%s".\n' "${REMOTE}" >&2
+    exit 1
+    ;;
+esac
 
 log() {
   printf '[release] %s\n' "$*"
@@ -67,6 +78,8 @@ preflight() {
   upstream="$(git rev-parse "${REMOTE}/${BRANCH}")"
   [ "${head}" = "${upstream}" ] \
     || fail "HEAD is not ${REMOTE}/${BRANCH}. Push your commits or run 'git pull --ff-only'."
+
+  RELEASE_SHA="${upstream}"
 
   git rev-parse --quiet --verify "refs/tags/${tag}" >/dev/null \
     && fail "Tag ${tag} already exists locally."
@@ -121,7 +134,7 @@ main() {
     esac
   fi
 
-  git tag "${tag}"
+  git tag "${tag}" "${RELEASE_SHA}"
   if ! git push "${REMOTE}" "refs/tags/${tag}"; then
     git tag -d "${tag}" >/dev/null
     fail "Could not push ${tag}; the local tag was removed."

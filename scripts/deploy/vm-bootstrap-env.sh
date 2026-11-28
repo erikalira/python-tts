@@ -111,6 +111,29 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
+# APP_DIR is created and chowned with sudo on the host, so it must be a
+# dedicated, absolute directory: at least two components, no ".." or "." and no
+# blank component, and never a system directory (with or without trailing slash).
+case "${APP_DIR}" in
+  / | /opt | /home | /usr | /var | /etc | /root | /srv | /tmp \
+    | /opt/ | /home/ | /usr/ | /var/ | /etc/ | /root/ | /srv/ | /tmp/)
+    fail "--app-dir '${APP_DIR}' is a system directory; use a dedicated one such as /opt/python-tts."
+    ;;
+esac
+[[ "${APP_DIR}" =~ ^/[^/]+(/[^/]+)+/?$ ]] \
+  || fail "--app-dir must be an absolute path with at least two components, e.g. /opt/python-tts (got '${APP_DIR}')."
+IFS=/ read -r -a app_dir_parts <<<"${APP_DIR}"
+for part in "${app_dir_parts[@]}"; do
+  case "${part}" in
+    .. | .) fail "--app-dir must not contain '.' or '..' components (got '${APP_DIR}')." ;;
+  esac
+  if [ -n "${part}" ] && [ -z "${part//[[:space:]]/}" ]; then
+    fail "--app-dir must not contain a blank component (got '${APP_DIR}')."
+  fi
+done
+APP_DIR="${APP_DIR%/}"
+[ "${SSH_HOST#-}" = "${SSH_HOST}" ] || fail "--host must not start with '-'."
+
 if [ "${USE_IAP}" = true ]; then
   [ -z "${SSH_HOST}" ] || { usage >&2; fail "--iap and --host are mutually exclusive."; }
   [ -z "${SSH_KEY}" ] || { usage >&2; fail "--ssh-key does not apply to --iap; gcloud manages its own key."; }
@@ -175,7 +198,7 @@ remote() {
       --quiet \
       --command "$1"
   else
-    ssh ${ssh_opts[@]+"${ssh_opts[@]}"} "${SSH_USER}@${SSH_HOST}" "$1"
+    ssh ${ssh_opts[@]+"${ssh_opts[@]}"} -- "${SSH_USER}@${SSH_HOST}" "$1"
   fi
 }
 
@@ -207,9 +230,14 @@ remote "command -v docker >/dev/null && docker compose version >/dev/null" </dev
   || fail "Docker or the Compose plugin is not ready on ${target_label}. Wait for cloud-init to finish, then retry."
 
 log "Ensuring ${APP_DIR} exists..."
-printf -v cmd 'sudo mkdir -p -- %q %q %q %q %q && sudo chown -R %q:%q %q && sudo chown -R 1000:1000 %q' \
+# Ownership is limited to what this script manages: APP_DIR itself and logs/
+# (not recursive) and the caddy/ and scripts/ trees. configs/ belongs to the
+# bot's container user.
+printf -v cmd 'sudo mkdir -p -- %q %q %q %q %q && sudo chown -- %q:%q %q %q && sudo chown -R -- %q:%q %q %q && sudo chown -R 1000:1000 -- %q' \
   "${APP_DIR}/configs" "${APP_DIR}/caddy/data" "${APP_DIR}/caddy/config" "${APP_DIR}/scripts" "${APP_DIR}/logs" \
-  "${SSH_USER}" "${SSH_USER}" "${APP_DIR}" "${APP_DIR}/configs"
+  "${SSH_USER}" "${SSH_USER}" "${APP_DIR}" "${APP_DIR}/logs" \
+  "${SSH_USER}" "${SSH_USER}" "${APP_DIR}/caddy" "${APP_DIR}/scripts" \
+  "${APP_DIR}/configs"
 remote "${cmd}" </dev/null || fail "Could not prepare ${APP_DIR} on ${target_label}."
 
 log "Uploading deployment assets..."
