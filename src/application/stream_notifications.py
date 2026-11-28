@@ -296,14 +296,13 @@ def _parse_url(text: str) -> ParsedStreamerInput:
     if platform is None:
         return _INVALID_INPUT
 
-    segments = [segment for segment in parsed.path.split("/") if segment]
-    if not segments:
+    # Only the host is interpreted here. URL shapes differ per platform
+    # (twitch.tv/<login>, youtube.com/channel/<id>), so the path is handed to the
+    # provider untouched and its resolve_channel extracts the channel.
+    path = parsed.path.strip("/")
+    if not path:
         return _INVALID_INPUT
-    # The first path segment names the channel; a leading "@" is a handle marker.
-    name = segments[0].lstrip("@")
-    if not name:
-        return _INVALID_INPUT
-    return ParsedStreamerInput(ParseStatus.OK, platform, name)
+    return ParsedStreamerInput(ParseStatus.OK, platform, path)
 
 
 # --------------------------------------------------------------------------- #

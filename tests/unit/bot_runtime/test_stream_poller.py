@@ -81,6 +81,21 @@ async def test_start_is_idempotent_and_stop_ends_the_task():
     await poller.stop()  # stopping twice is harmless
 
 
+async def test_logs_one_line_at_start_and_one_at_stop(caplog):
+    poller = StreamPoller(CountingPoll(), interval_seconds=60, platforms=("twitch",))
+
+    with caplog.at_level("INFO"):
+        await poller.start()
+        await poller.start()  # idempotent: no second line
+        await poller.stop()
+
+    messages = [r.getMessage() for r in caplog.records if "Stream poller" in r.getMessage()]
+    assert messages == [
+        "[STREAMS] Stream poller started, interval=60s, platforms=['twitch']",
+        "[STREAMS] Stream poller stopped",
+    ]
+
+
 async def test_a_stopped_poller_can_start_again():
     poll = CountingPoll()
     poller = StreamPoller(poll, interval_seconds=3600)

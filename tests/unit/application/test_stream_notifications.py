@@ -189,7 +189,10 @@ def announcer():
         ("twitch.tv/ilra", "twitch", "ilra"),
         ("https://www.twitch.tv/ilra?sr=a#top", "twitch", "ilra"),
         ("https://kick.com/someone", "kick", "someone"),
-        ("https://www.youtube.com/@someone", "youtube", "someone"),
+        ("https://www.youtube.com/@someone", "youtube", "@someone"),
+        # The path reaches the (unsupported) platform intact instead of being cut to "channel".
+        ("https://www.youtube.com/channel/UCabc123", "youtube", "channel/UCabc123"),
+        ("https://www.twitch.tv/ilra/videos", "twitch", "ilra/videos"),
     ],
 )
 def test_parse_streamer_input_accepts(raw, platform, name):

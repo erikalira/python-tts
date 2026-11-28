@@ -107,8 +107,10 @@ interface-language precedent. Archie confirms the placement.
 `www.twitch.tv`, `m.twitch.tv` → twitch). A bare name goes to the default
 platform (`twitch`). A recognized host without a registered provider (`kick.com`,
 `youtube.com`) yields "unsupported platform". The host→platform map is a small
-table in application. Each provider validates its own name syntax inside
-`resolve_channel`.
+table in application. Application interprets only the host: for a URL it hands
+the provider the URL path untouched (`ilra`, `channel/UCxxx`). Each provider
+extracts the channel from it (Twitch: the first path segment) and validates its
+own name syntax inside `resolve_channel`.
 
 ### D4. Data model keyed by `(guild_id, platform, channel_id)`
 

@@ -265,6 +265,15 @@ async def test_token_transport_error_is_a_failed_batch(provider, transport):
 # --------------------------------------------------------------------------- #
 
 
+@pytest.mark.parametrize("raw", ["ilra", "ilra/videos", "/ilra/", "@ilra"])
+async def test_resolve_takes_the_login_from_the_first_path_segment(provider, transport, raw):
+    transport.script("GET", f"{HELIX_URL}/users", HttpResponse(200, {"data": []}))
+
+    await provider.resolve_channel(raw)
+
+    assert calls_to(transport, "/users")[0]["params"] == [("login", "ilra")]
+
+
 async def test_resolve_found(provider, transport):
     transport.script(
         "GET",

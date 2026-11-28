@@ -309,7 +309,7 @@ If you are using an external Postgres instead of the bundled container, apply:
 Apply them in filename order. Example:
 
 ```bash
-for f in deploy/postgres/00*.sql; do psql "$DATABASE_URL" -f "$f"; done
+for f in deploy/postgres/00*.sql; do psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f "$f"; done
 ```
 
 The bundled compose files mount all three into the container's initdb directory, but initdb runs only on an empty

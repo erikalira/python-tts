@@ -606,7 +606,20 @@ feature is not configured.
 2. Add both to the local env file used for bootstrap, as `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, and
    re-run `vm-bootstrap-env.sh` (or edit `/opt/python-tts/.env.runtime` on the host, keeping mode `0600`). Set
    both or neither: a lone value disables the feature and logs a configuration error.
-3. Deploy over SSH (`vm-deploy.sh <tag>`) so the container restarts with the new environment.
+3. Apply it. Editing only `.env.runtime` does not change a running container, so either deploy a new tag
+   (`vm-deploy.sh <tag>`) or recreate the service in place:
+
+   ```bash
+   cd /opt/python-tts
+   docker compose --env-file .env.runtime -f compose.yaml up -d --force-recreate bot
+   ```
+
+   Before the first run with this feature, confirm the state directory is writable by the bot (the bot creates
+   `stream_notifications/` inside it at startup):
+
+   ```bash
+   ls -ld /opt/python-tts/configs   # must be owned by 1000:1000
+   ```
 4. In Discord, an admin with Manage Server runs `/streams set-channel`, then `/streams add streamer:<name>`.
 
 The VM uses the JSON backend: state is written under `configs/stream_notifications/<guild_id>.json` on the

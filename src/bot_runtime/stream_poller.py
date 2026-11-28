@@ -26,15 +26,26 @@ class StreamPoller:
     exception in one check is logged and never ends the loop.
     """
 
-    def __init__(self, poll: PollPort, interval_seconds: float = DEFAULT_POLL_INTERVAL_SECONDS) -> None:
+    def __init__(
+        self,
+        poll: PollPort,
+        interval_seconds: float = DEFAULT_POLL_INTERVAL_SECONDS,
+        platforms: tuple[str, ...] = (),
+    ) -> None:
         self._poll = poll
         self._interval_seconds = max(0.0, interval_seconds)
+        self._platforms = platforms
         self._task: asyncio.Task[None] | None = None
 
     async def start(self) -> None:
         if self.is_running():
             return
         self._task = asyncio.create_task(self._run(), name="discord-bot-stream-poller")
+        logger.info(
+            "[STREAMS] Stream poller started, interval=%.0fs, platforms=%s",
+            self._interval_seconds,
+            list(self._platforms),
+        )
 
     def is_running(self) -> bool:
         return self._task is not None and not self._task.done()
@@ -45,6 +56,7 @@ class StreamPoller:
             return
         task.cancel()
         await asyncio.gather(task, return_exceptions=True)
+        logger.info("[STREAMS] Stream poller stopped")
 
     async def _run(self) -> None:
         while True:

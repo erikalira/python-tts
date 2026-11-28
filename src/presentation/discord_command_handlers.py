@@ -24,7 +24,7 @@ from src.application.tts_config_use_case import ConfigureTTSUseCase
 from src.application.tts_voice_catalog import TTSCatalog
 from src.application.voice_runtime import VoiceRuntimeStatus
 from src.core.entities import normalize_fish_audio_reference_id
-from src.presentation.discord_i18n import DEFAULT_LOCALE, DiscordMessageCatalog
+from src.presentation.discord_i18n import DEFAULT_LOCALE, DiscordMessageCatalog, escape_user_text
 
 logger = logging.getLogger(__name__)
 
@@ -589,10 +589,15 @@ class DiscordStreamsCommandHandler:
             result = await use_cases.add_streamer.execute(guild_id, user_id, streamer)
             if result.status is AddStreamerStatus.ADDED and result.ref is not None:
                 return self._messages.text(
-                    "streams.add.ok", locale, name=result.ref.display_name, platform=result.ref.platform
+                    "streams.add.ok",
+                    locale,
+                    name=escape_user_text(result.ref.display_name),
+                    platform=result.ref.platform,
                 )
             if result.status is AddStreamerStatus.ALREADY_REGISTERED and result.ref is not None:
-                return self._messages.text("streams.add.already_registered", locale, name=result.ref.display_name)
+                return self._messages.text(
+                    "streams.add.already_registered", locale, name=escape_user_text(result.ref.display_name)
+                )
             if result.status is AddStreamerStatus.LIMIT_REACHED:
                 return self._messages.text("streams.add.limit_reached", locale, limit=result.limit)
             return self._messages.text(_ADD_FAILURE_KEYS.get(result.status, "streams.error"), locale)
@@ -612,7 +617,7 @@ class DiscordStreamsCommandHandler:
             result = await use_cases.remove_streamer.execute(guild_id, choice.platform, choice.platform_channel_id)
             if result.status is RemoveStreamerStatus.REMOVED and result.ref is not None:
                 key = "streams.remove.ok_deleted" if result.announcement_deleted else "streams.remove.ok"
-                return self._messages.text(key, locale, name=result.ref.display_name)
+                return self._messages.text(key, locale, name=escape_user_text(result.ref.display_name))
             return self._messages.text("streams.remove.not_registered", locale)
 
         await self._run(interaction, locale, action)
@@ -624,7 +629,8 @@ class DiscordStreamsCommandHandler:
         try:
             listing = await self._use_cases.list_streamers.execute(interaction.guild.id)
         except Exception as exc:
-            logger.error("[STREAMS] Autocomplete failed for guild %s: %s", interaction.guild.id, exc)
+            # Class name only: the message of a storage error can echo connection details.
+            logger.error("[STREAMS] Autocomplete failed for guild %s: %s", interaction.guild.id, type(exc).__name__)
             return []
         needle = (current or "").strip().lower()
         choices: list[Choice[str]] = []
@@ -646,7 +652,7 @@ class DiscordStreamsCommandHandler:
         try:
             listing = await use_cases.list_streamers.execute(interaction.guild.id)
         except Exception as exc:
-            logger.error("[STREAMS] Error listing streamers for guild %s: %s", interaction.guild.id, exc, exc_info=True)
+            logger.error("[STREAMS] Error listing streamers for guild %s: %s", interaction.guild.id, type(exc).__name__)
             await interaction.response.send_message(self._messages.text("streams.error", locale), ephemeral=True)
             return
 
@@ -665,7 +671,7 @@ class DiscordStreamsCommandHandler:
                 self._messages.text(
                     "streams.list.live" if sub.is_announced else "streams.list.idle",
                     locale,
-                    name=discord.utils.escape_markdown(sub.display_name),
+                    name=escape_user_text(sub.display_name),
                     platform=sub.platform,
                 )
                 for sub in listing.subscriptions
@@ -705,8 +711,7 @@ class DiscordStreamsCommandHandler:
             logger.error(
                 "[STREAMS] Command failed in guild %s: %s",
                 interaction.guild.id if interaction.guild else None,
-                exc,
-                exc_info=True,
+                type(exc).__name__,
             )
             content = self._messages.text("streams.error", locale)
         await interaction.edit_original_response(content=content)

@@ -414,6 +414,12 @@ class DiscordCommandTranslator(app_commands.Translator):
         return _COMMAND_TRANSLATIONS.get(resolved_locale, {}).get(str(string))
 
 
+def escape_user_text(text: str) -> str:
+    """Neutralize Discord markdown, including links, in text a third party controls."""
+
+    return discord.utils.escape_markdown(text, ignore_links=False)
+
+
 def command_text(key: str) -> app_commands.locale_str:
     """Create a translatable command metadata string."""
 
