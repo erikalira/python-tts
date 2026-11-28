@@ -18,8 +18,9 @@ instead of being discovered.
     for the server; a channel named `streams` is suggested when it exists.
   - `/streams add streamer:<name or URL>` — registers a streamer for the server;
     accepts `ilra` or `https://twitch.tv/ilra`, and verifies the channel exists.
-  - `/streams remove streamer:<name or URL>` — unregisters the streamer and deletes
-    its active announcement, if any.
+  - `/streams remove streamer:<registration>` — offers this server's registered
+    streamers as autocomplete choices, unregisters the selected identity and
+    deletes its active announcement, if any.
   - `/streams list` — shows registered streamers and which are live now.
 - A background poller checks registered streamers about every 60 seconds and:
   - posts one announcement in the configured channel when a streamer goes live;
