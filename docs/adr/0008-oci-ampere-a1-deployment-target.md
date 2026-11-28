@@ -4,6 +4,12 @@
 
 Accepted
 
+Amended 2026-11-28 by [ADR 0009](0009-iap-only-ssh-and-local-deploys.md): the
+deployment path described here (a dispatched workflow deploying over SSH from a
+hosted runner, port 22 limited to an admin CIDR) is superseded. Production runs
+on a GCP e2-micro and is deployed from the maintainer's machine over IAP. The
+decisions below about the runtime, image, secrets, and bot port stand.
+
 ## Context
 
 The Discord bot needs to run continuously. The existing deployment shapes each

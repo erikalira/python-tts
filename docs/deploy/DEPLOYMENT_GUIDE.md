@@ -31,9 +31,10 @@ Use:
 - [SMALL_CLOUD_VM_DEPLOY.md](SMALL_CLOUD_VM_DEPLOY.md)
 
 Recommended lightweight always-on cloud deployment for the Discord bot when a
-small cloud VM is available. Two targets share the same runtime: **OCI Ampere
-A1** (arm64, 6 GB — preferred) and **GCP e2-micro** (amd64, 1 GB — fallback for
-when Ampere A1 capacity is unavailable).
+small cloud VM is available. Two targets share the same runtime: **GCP
+e2-micro** (amd64, 1 GB — what production runs today) and **OCI Ampere A1**
+(arm64, 6 GB — preferred on paper, but no instance yet for lack of capacity).
+Releasing and deploying is one command; see the guide's "Release and deploy".
 
 Choose this when:
 

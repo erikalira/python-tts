@@ -29,9 +29,10 @@ boot_image = "ubuntu-os-cloud/ubuntu-2404-lts-amd64"
 ssh_username   = "ubuntu"
 ssh_public_key = "ssh-ed25519 AAAA... your-key-comment"
 
-# Required. Restrict SSH to your own administrative range.
+# Required. Production reaches the host through Identity-Aware Proxy, so this
+# is Google's IAP range, not a personal address (see docs/deploy/SMALL_CLOUD_VM_DEPLOY.md#access).
 # 0.0.0.0/0 is rejected by variable validation.
-ssh_allowed_cidrs = ["203.0.113.10/32"]
+ssh_allowed_cidrs = ["35.235.240.0/20"]
 
 # --- Networking cost --------------------------------------------------------
 # GCP bills every public IPv4 address and the Free Tier e2-micro allowance does

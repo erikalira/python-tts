@@ -202,20 +202,11 @@ sync the Argo CD application. Do not patch the live Deployment directly except
 as a short emergency containment step; if that happens, restore Git as the
 source of truth immediately after recovery.
 
-For the OCI Ampere A1 host, rollback is the same operation as deployment with
-an earlier tag. The deploy script records the outgoing version, so:
-
-```bash
-# recorded previous version
-ssh ubuntu@<PUBLIC_IP> '/opt/python-tts/scripts/vm-deploy.sh --rollback'
-
-# or an explicit known-good tag
-ssh ubuntu@<PUBLIC_IP> '/opt/python-tts/scripts/vm-deploy.sh v1.2.4'
-```
-
-The `Deploy OCI` workflow with `release_tag = <previous-version>` performs the
-same rollback from GitHub Actions. See
-[SMALL_CLOUD_VM_DEPLOY.md](SMALL_CLOUD_VM_DEPLOY.md#rollback).
+For the small cloud VM (GCP e2-micro in production, OCI Ampere A1 when it
+exists), rollback is the same operation as deployment with an earlier tag; the
+deploy script records the outgoing version. Commands, including the explicit
+known-good tag form, are in
+[SMALL_CLOUD_VM_DEPLOY.md](SMALL_CLOUD_VM_DEPLOY.md#roll-back).
 
 ## Done Criteria
 
