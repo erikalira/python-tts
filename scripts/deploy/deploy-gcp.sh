@@ -66,7 +66,7 @@ project_args=()
 check_instance() {
   local status
   if ! status="$(gcloud compute instances describe "${GCP_INSTANCE}" \
-    --zone "${GCP_ZONE}" "${project_args[@]}" --format='value(status)' 2>&1)"; then
+    --zone "${GCP_ZONE}" ${project_args[@]+"${project_args[@]}"} --format='value(status)' 2>&1)"; then
     fail "Could not describe instance ${GCP_INSTANCE} in ${GCP_ZONE}: ${status}"
   fi
   [ "${status}" = "RUNNING" ] || fail "Instance ${GCP_INSTANCE} is ${status}, not RUNNING."
@@ -76,7 +76,7 @@ check_instance() {
 # string to the remote shell unchanged, so callers escape values with %q.
 remote() {
   gcloud compute ssh "${DEPLOY_USER}@${GCP_INSTANCE}" \
-    --zone "${GCP_ZONE}" "${project_args[@]}" \
+    --zone "${GCP_ZONE}" ${project_args[@]+"${project_args[@]}"} \
     --tunnel-through-iap \
     --quiet \
     --command "$1"
