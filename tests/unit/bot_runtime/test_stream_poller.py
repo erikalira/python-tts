@@ -72,6 +72,7 @@ async def test_start_is_idempotent_and_stop_ends_the_task():
 
     await poller.start()
     task = poller._task
+    assert task is not None
     await poller.start()
     assert poller._task is task and poller.is_running()
 

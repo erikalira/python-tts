@@ -46,6 +46,7 @@
 - [x] 7.1 Run the full unit suite with `.venv/bin/python -m pytest tests/unit` and the coverage gate; verify both pass without lowering the threshold
 - [x] 7.2 Validate both runtimes: bot starts with and without Twitch credentials (`/streams` registered, poller running only with credentials); Desktop App startup is unaffected (`app.py` imports and its test suite pass)
 - [ ] 7.3 Manual end-to-end on a test server with real credentials: set channel, add a live and an offline streamer, observe the announcement, end the stream and observe deletion after two checks, restart the bot mid-stream and confirm no duplicate
+  - Local Docker E2E: a live Twitch announcement appeared, and the user confirmed that it remained the only announcement after the bot restarted. Offline deletion after two checks remains unverified; the stream had not ended at the time of the check.
 - [x] 7.4 Independent reviews after the last edit: Gard (credentials handling, logging, outbound calls), Archie (contracts and data model), Pipe (SQL file, compose/k8s mounts, env rollout); record findings and resolutions
   - Archie (pre-implementation): approved with conditions, no veto. The conditions were folded into D2/D4/D5 and tasks 1.3, 1.4, 2.4 and 4.1.
   - Gard: no veto. Fixed: markdown escaping of titles and names, and class-only failure logs in the handler paths. Rejected: `default_member_permissions` on the group, because it would hide `/streams list`, which the spec opens to every member.
