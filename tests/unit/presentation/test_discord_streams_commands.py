@@ -140,7 +140,7 @@ async def test_any_member_can_list(handler, use_cases):
 
     embed = item.response.send_message.await_args.kwargs["embed"]
     assert embed.fields[0].value == "<#55>"
-    assert "🔴 **ilra** · twitch · live" in embed.description
+    assert "🟢 **ilra** · twitch · live" in embed.description
     assert "⚫ **other** · twitch" in embed.description
     assert item.response.send_message.await_args.kwargs["ephemeral"] is True
     use_cases.list_streamers.execute.assert_awaited_once_with(100)
@@ -505,7 +505,7 @@ async def test_announcement_embed_has_name_title_category_and_link():
 
     assert result.posted and (result.message_id, result.channel_id) == (900, 55)
     embed = channel.send.await_args.kwargs["embed"]
-    assert embed.title == "🔴 ilra\\_tv is live!"  # markdown characters in the name are escaped
+    assert embed.title == "🟢 ilra\\_tv is live!"  # markdown characters in the name are escaped
     assert embed.description == "Speedrun night"
     assert embed.url == "https://www.twitch.tv/ilra_tv"
     assert {field.name: field.value for field in embed.fields} == {
@@ -532,7 +532,7 @@ async def test_announcement_uses_portuguese_when_the_server_interface_language_i
     await announcer.post(100, 55, stream())
 
     embed = channel.send.await_args.kwargs["embed"]
-    assert embed.title == "🔴 ilra\\_tv está ao vivo!"
+    assert embed.title == "🟢 ilra\\_tv está ao vivo!"
     assert [field.name for field in embed.fields] == ["Categoria", "Assistir"]
 
 
@@ -686,7 +686,7 @@ async def test_stream_title_markdown_and_links_are_escaped_in_the_announcement()
 
     embed = channel.send.await_args.kwargs["embed"]
     assert embed.description == r"\[x](https://evil.example) \*\*hi\*\*"
-    assert embed.title == "🔴 \\[a](https://evil.example) is live!"
+    assert embed.title == "🟢 \\[a](https://evil.example) is live!"
     assert next(f.value for f in embed.fields if f.name == "Category") == r"\*c\*"
 
 
