@@ -1,0 +1,49 @@
+# Tasks
+
+## 1. Contracts and decision logic (application)
+
+- [ ] 1.1 Create `src/application/stream_notifications.py` with the typed value objects (`ChannelRef`, `LiveStream`, `ChannelLookup`, `StatusBatch`, `AnnounceResult`, delete outcome) and the `StreamStatusProvider`, `StreamNotificationRepository` and `StreamAnnouncer` Protocols from design D2; verify `tests/unit/test_architecture_boundaries.py` passes (no `src.infrastructure` import)
+- [ ] 1.2 Implement streamer input normalization (bare name → default platform; `twitch.tv`/`www.`/`m.` URLs → twitch; `kick.com`/`youtube.com` → unsupported; garbage → invalid) and verify with table-driven unit tests in `tests/unit/application/test_stream_notifications.py`
+- [ ] 1.3 Implement `ConfigureStreamsChannel`, `AddStreamer` (exists check, duplicate, per-guild cap, provider `unavailable`), `RemoveStreamer` (deletes active announcement from `live_channel_id`) and `ListStreamers` use cases; verify each spec scenario under "Streamers are registered…", "Registrations are scoped…", "Unregistering…" and "Listing…" with fake provider/repo/announcer
+- [ ] 1.4 Implement `PollStreamsOnce` per design D5 (dedupe by `(platform, channel_id)`, threshold 2, failed batch = no changes, per-subscription isolation, display-name refresh, no-channel guilds skipped, `already_gone` clears state, `forbidden` keeps state); verify one unit test per scenario in "Going live…", "Going offline…", "Provider failures…", "Announcement state survives restarts", "Discord-side failures…", "Deletion targets…" and "Renamed channels…"
+- [ ] 1.5 Export the new use cases from `src/application/use_cases.py` if that module remains the public import surface; verify the existing `tests/unit/application/test_use_cases.py` still passes
+
+## 2. Persistence
+
+- [ ] 2.1 Add `deploy/postgres/003_stream_notifications.sql` with the two tables and index from design D4 (`IF NOT EXISTS`, no CHECK on `platform`); verify it applies twice without error against a local Postgres (`docker-compose.postgres.yml`)
+- [ ] 2.2 Copy it to `deploy/k8s/base/postgres-initdb/` and add it to `deploy/k8s/base/kustomization.yaml`; verify `kubectl kustomize deploy/k8s/base` (or the repo's existing k8s validation test) renders it
+- [ ] 2.3 Mount `002_interface_language_preferences.sql` and `003_stream_notifications.sql` into initdb in `docker-compose.prod.yml` and `docker-compose.postgres.yml`; verify `docker compose -f <file> config` succeeds
+- [ ] 2.4 Implement the JSON repository (`<CONFIG_STORAGE_DIR>/stream_notifications/<guild_id>.json`, atomic temp-file + `os.replace` writes) in `src/infrastructure/persistence/`; verify with unit tests covering round-trip, missing file, corrupt file, and that a failed write leaves the previous file intact
+- [ ] 2.5 Implement the PostgreSQL repository following `postgres_storage.py` conventions; verify with unit tests using the same fakes/mocks as the existing Postgres storage tests, plus the integration test pattern in `tests/integration/` if one exists for Postgres
+- [ ] 2.6 Update `docs/deploy/BOT_PRODUCTION_PERSISTENCE.md` (schema file list and table descriptions) and `docs/deploy/DOCKER_POSTGRES_DEPLOY.md` (file list); verify the listed files exist
+
+## 3. Twitch provider
+
+- [ ] 3.1 Implement the Twitch Helix client in `src/infrastructure/twitch/` with `aiohttp`: client-credentials token, cached until expiry, refetched once on 401; `resolve_channel` via `GET /helix/users?login=`; `live_status` via `GET /helix/streams?user_id=` in batches of 100; timeouts on every request; verify with unit tests using a fake HTTP layer (success, 401→refresh→success, 401 twice → failed batch, 5xx/timeout → failed batch, >100 IDs → multiple calls, absent ID → offline)
+- [ ] 3.2 Verify no log record, exception message or result field contains the client secret or the access token, with a test that captures logs across all failure paths and asserts neither value appears
+
+## 4. Discord announcer and commands (presentation)
+
+- [ ] 4.1 Implement the Discord announcer adapter (post an embed with title link, category and live marker; delete by `(channel_id, message_id)` mapping `NotFound` → `already_gone` and `Forbidden` → `forbidden`); verify with unit tests on mocked `discord` objects
+- [ ] 4.2 Add the `/streams` `app_commands.Group` (`set-channel`, `add`, `remove`, `list`) to `src/presentation/discord_commands.py` with handlers in `discord_command_handlers.py`: guild-only, `_can_manage_guild` for management, bot channel-permission check on `set-channel`, autocomplete ranking a `streams` text channel first, "not configured" reply when the feature is disabled; verify with tests in `tests/unit/presentation/test_discord_commands.py` covering each permission and error scenario in the spec
+- [ ] 4.3 Add `pt-BR` and `en-US` entries for command descriptions, replies and the announcement to `discord_i18n.py`, and resolve announcement locale from the guild interface language → guild locale → `en-US`; verify the existing i18n completeness tests pass and a test asserts the `pt-BR` announcement text
+
+## 5. Runtime wiring and configuration
+
+- [ ] 5.1 Add `twitch_client_id`, `twitch_client_secret` and `stream_max_subscriptions_per_guild` (default 50) to `src/bot_runtime/settings.py`; when only one credential is set, log a configuration error and disable the feature without failing startup; verify in `tests/unit/infrastructure/test_bot_runtime_settings.py`
+- [ ] 5.2 Add `StreamPoller` in `src/bot_runtime/` (interval 60 s, first check immediately, logs duration and counts, survives exceptions in a check); start it from `on_ready` next to `_start_queue_worker_once` only when credentials are set, stop it in `Container.shutdown()`; verify in `tests/unit/infrastructure/test_bot_runtime_container.py` (started once across reconnects, not started without credentials, stopped on shutdown)
+- [ ] 5.3 Bind the repository (by `CONFIG_STORAGE_BACKEND`), Twitch provider, announcer and use cases in `Container`; verify the bot container test builds with both backends and that `test_architecture_boundaries.py` passes
+- [ ] 5.4 Document `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` (optional, app identity from dev.twitch.tv, not a user login) in `.env.example` and `deploy/winsw/.env.windows-server.example`; add them as optional keys in `scripts/deploy/vm-bootstrap-env.sh`; add them to the k8s Secret (not the ConfigMap) in `deploy/k8s/base/`; verify the existing env-example/deploy tests pass
+
+## 6. Documentation
+
+- [ ] 6.1 Add a stream-notifications section to `docs/architecture/RUNTIME_FLOWS.md` (poll cycle and announcement lifecycle) and list the new components in `docs/architecture/ARCHITECTURE.md`; verify the docs reference files that exist
+- [ ] 6.2 Add an operator note to `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md` and `docs/operations/PRODUCTION_RUNBOOKS.md`: how to obtain Twitch credentials, enable the feature on the VM, and what "announcements not appearing" looks like in the logs; update `docs/README.md` if navigation changes
+
+## 7. Integration checks and reviews
+
+- [ ] 7.1 Run the full unit suite with `.venv/bin/python -m pytest tests/unit` and the coverage gate; verify both pass without lowering the threshold
+- [ ] 7.2 Validate both runtimes: bot starts with and without Twitch credentials (`/streams` registered, poller running only with credentials); Desktop App startup is unaffected (`app.py` imports and its test suite pass)
+- [ ] 7.3 Manual end-to-end on a test server with real credentials: set channel, add a live and an offline streamer, observe the announcement, end the stream and observe deletion after two checks, restart the bot mid-stream and confirm no duplicate
+- [ ] 7.4 Independent reviews after the last edit: Gard (credentials handling, logging, outbound calls), Archie (contracts and data model), Pipe (SQL file, compose/k8s mounts, env rollout); record findings and resolutions
+- [ ] 7.5 Run `graphify update .` and `openspec validate add-stream-notifications --strict`; verify both succeed
