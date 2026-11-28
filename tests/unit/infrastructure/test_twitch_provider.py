@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 from aiohttp import ClientConnectorError, web
+from aiohttp.client_reqrep import ConnectionKey
 from aiohttp.test_utils import TestServer
 
 from src.application.stream_notifications import LookupStatus
@@ -430,7 +431,8 @@ async def test_aiohttp_transport_maps_timeout_and_connection_errors(local_server
         await transport.request("GET", str(server.make_url("/slow")), timeout_seconds=0.05)
     session = transport._session
     assert session is not None
-    connector_error = ClientConnectorError(None, OSError("connection refused"))
+    connection_key = ConnectionKey("127.0.0.1", 1, False, False, None, None, None)
+    connector_error = ClientConnectorError(connection_key, OSError("connection refused"))
     monkeypatch.setattr(session, "request", Mock(side_effect=connector_error))
     with pytest.raises(TransportError) as refused:
         await transport.request("GET", str(server.make_url("/never")), timeout_seconds=1)

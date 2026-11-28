@@ -31,7 +31,8 @@ member of the server.
 The bot SHALL store one announcement channel per server, set through
 `/streams set-channel`. When the admin omits the channel, the bot SHALL use the
 text channel named `streams`, or ask the admin to pick one when none exists. The
-bot SHALL reject a channel where it cannot send, view and delete its own messages.
+bot SHALL reject a channel where it lacks `view_channel`, `send_messages` or
+`embed_links` permission. Deleting its own messages requires no extra permission.
 
 #### Scenario: Admin sets the channel
 - **WHEN** an admin runs `/streams set-channel channel:#streams` and the bot can post there
