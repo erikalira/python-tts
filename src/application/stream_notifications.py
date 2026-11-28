@@ -391,9 +391,6 @@ class AddStreamer:
 class RemoveStreamerStatus(StrEnum):
     REMOVED = "removed"
     NOT_REGISTERED = "not_registered"
-    UNSUPPORTED_PLATFORM = "unsupported_platform"
-    INVALID_INPUT = "invalid_input"
-    UNAVAILABLE = "unavailable"
 
 
 @dataclass(frozen=True, slots=True)
@@ -406,40 +403,21 @@ class RemoveStreamerResult:
 class RemoveStreamer:
     """Unregister a streamer and delete its active announcement.
 
-    The input is resolved through the provider to the stable channel ID. The
-    stored display name is never matched: it goes stale when the streamer
-    renames the channel while offline.
+    The registration is identified by its stored ``(platform, platform_channel_id)``,
+    never resolved through the platform, so banned, deleted or renamed channels
+    can still be removed. The display name is never matched: it goes stale when
+    the streamer renames the channel while offline.
     """
 
-    def __init__(
-        self,
-        repository: StreamNotificationRepository,
-        providers: Mapping[str, StreamStatusProvider],
-        announcer: StreamAnnouncer,
-    ) -> None:
+    def __init__(self, repository: StreamNotificationRepository, announcer: StreamAnnouncer) -> None:
         self._repository = repository
-        self._providers = providers
         self._announcer = announcer
 
-    async def execute(self, guild_id: int, raw: str) -> RemoveStreamerResult:
-        parsed = parse_streamer_input(raw)
-        if parsed.status is not ParseStatus.OK or parsed.platform is None or parsed.name is None:
-            return RemoveStreamerResult(RemoveStreamerStatus.INVALID_INPUT)
-
-        provider = self._providers.get(parsed.platform)
-        if provider is None:
-            return RemoveStreamerResult(RemoveStreamerStatus.UNSUPPORTED_PLATFORM)
-
-        lookup = await provider.resolve_channel(parsed.name)
-        if lookup.status is LookupStatus.UNAVAILABLE:
-            return RemoveStreamerResult(RemoveStreamerStatus.UNAVAILABLE)
-        if lookup.status is not LookupStatus.FOUND or lookup.ref is None:
-            return RemoveStreamerResult(RemoveStreamerStatus.NOT_REGISTERED)
-
-        ref = lookup.ref
-        removed = await self._repository.remove_subscription(guild_id, ref.platform, ref.platform_channel_id)
+    async def execute(self, guild_id: int, platform: str, platform_channel_id: str) -> RemoveStreamerResult:
+        removed = await self._repository.remove_subscription(guild_id, platform, platform_channel_id)
         if removed is None:
-            return RemoveStreamerResult(RemoveStreamerStatus.NOT_REGISTERED, ref)
+            return RemoveStreamerResult(RemoveStreamerStatus.NOT_REGISTERED)
+        ref = ChannelRef(removed.platform, removed.platform_channel_id, removed.display_name)
 
         deleted = False
         if removed.live_channel_id is not None and removed.live_message_id is not None:

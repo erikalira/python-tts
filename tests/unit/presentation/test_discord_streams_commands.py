@@ -209,7 +209,7 @@ async def test_set_channel_rejects_channel_where_bot_cannot_send_and_names_the_p
     use_cases.configure_channel.execute.assert_not_awaited()  # the previous channel is kept
 
 
-async def test_set_channel_defaults_to_a_channel_named_streams_when_omitted(handler, use_cases):
+async def test_default_channel_used_when_omitted(handler, use_cases):
     item = interaction()
     item.guild.text_channels = [text_channel(channel_id=1, name="general"), text_channel(channel_id=77, name="streams")]
 
@@ -218,7 +218,7 @@ async def test_set_channel_defaults_to_a_channel_named_streams_when_omitted(hand
     use_cases.configure_channel.execute.assert_awaited_once_with(100, 77)
 
 
-async def test_set_channel_without_choice_or_streams_channel_asks_for_one(handler, use_cases):
+async def test_no_default_channel_available(handler, use_cases):
     item = interaction()
     item.guild.text_channels = [text_channel(channel_id=1, name="general")]
 
@@ -298,22 +298,78 @@ async def test_remove_confirms_and_mentions_deleted_announcement(handler, use_ca
     )
     item = interaction()
 
-    await handler.handle_remove(item, "ilra", "en-US")
+    await handler.handle_remove(item, "twitch:111", "en-US")
 
-    use_cases.remove_streamer.execute.assert_awaited_once_with(100, "ilra")
+    use_cases.remove_streamer.execute.assert_awaited_once_with(100, "twitch", "111")
     assert "announcement was deleted" in reply_text(item)
 
 
 async def test_remove_without_announcement_and_unknown_streamer(handler, use_cases):
     item = interaction()
     use_cases.remove_streamer.execute.return_value = RemoveStreamerResult(RemoveStreamerStatus.REMOVED, ILRA)
-    await handler.handle_remove(item, "ilra", "en-US")
+    await handler.handle_remove(item, "twitch:111", "en-US")
     assert reply_text(item) == "✅ **ilra** was removed."
 
     item = interaction()
     use_cases.remove_streamer.execute.return_value = RemoveStreamerResult(RemoveStreamerStatus.NOT_REGISTERED)
-    await handler.handle_remove(item, "ilra", "en-US")
+    await handler.handle_remove(item, "twitch:111", "en-US")
     assert "not registered" in reply_text(item)
+
+
+@pytest.mark.parametrize("typed", ["ilra", "https://twitch.tv/ilra", "twitch:", ":111", ""])
+async def test_remove_with_a_typed_value_that_is_not_a_choice_is_not_registered(handler, use_cases, typed):
+    item = interaction()
+
+    await handler.handle_remove(item, typed, "en-US")
+
+    assert "not registered" in reply_text(item)
+    use_cases.remove_streamer.execute.assert_not_awaited()
+
+
+async def test_remove_autocomplete_lists_only_this_guilds_registrations(handler, use_cases):
+    use_cases.list_streamers.execute.return_value = StreamListing(
+        None,
+        (
+            StreamSubscription(100, "twitch", "111", "Ilra", 1),
+            StreamSubscription(100, "twitch", "222", "banned_user", 1),
+        ),
+    )
+    item = interaction(guild_id=100)
+
+    choices = await handler.autocomplete_registrations(item, "")
+
+    use_cases.list_streamers.execute.assert_awaited_once_with(100)
+    assert [(c.name, c.value) for c in choices] == [
+        ("Ilra (twitch)", "twitch:111"),
+        ("banned_user (twitch)", "twitch:222"),
+    ]
+
+
+async def test_remove_autocomplete_filters_by_typed_text_and_caps_at_25(handler, use_cases):
+    subs = tuple(StreamSubscription(100, "twitch", str(i), f"streamer{i}", 1) for i in range(40))
+    use_cases.list_streamers.execute.return_value = StreamListing(None, subs)
+    item = interaction()
+
+    assert len(await handler.autocomplete_registrations(item, "")) == 25
+    assert [c.value for c in await handler.autocomplete_registrations(item, "STREAMER7")] == ["twitch:7"]
+
+
+async def test_remove_autocomplete_is_empty_when_disabled_outside_a_server_or_failing(use_cases):
+    assert await DiscordStreamsCommandHandler(None).autocomplete_registrations(interaction(), "") == []
+    handler = DiscordStreamsCommandHandler(use_cases)
+    assert await handler.autocomplete_registrations(interaction(guild=False), "") == []
+    use_cases.list_streamers.execute.side_effect = RuntimeError("db")
+    assert await handler.autocomplete_registrations(interaction(), "") == []
+
+
+def test_remove_streamer_option_is_a_string_with_autocomplete(use_cases):
+    group = build_real_commands(use_cases).get_command("streams")
+    remove = next(command for command in group.commands if command.name == "remove")
+
+    (parameter,) = remove.parameters
+
+    assert parameter.type is discord.AppCommandOptionType.string
+    assert parameter.autocomplete is True
 
 
 # --------------------------------------------------------------------------- #

@@ -209,8 +209,8 @@ class TestStreamNotificationsWiring:
         assert use_cases.add_streamer._max_subscriptions == 7
         # One repository instance and one provider map are shared by commands and poller.
         assert use_cases.add_streamer._repository is container.stream_poller._poll._repository
-        assert use_cases.add_streamer._providers is use_cases.remove_streamer._providers
         assert set(use_cases.add_streamer._providers) == {"twitch"}
+        assert use_cases.remove_streamer._repository is container.stream_poller._poll._repository
         assert use_cases.remove_streamer._announcer is container.stream_poller._poll._announcer
 
     def test_postgres_backend_wires_the_postgres_repository_without_connecting(self, tmp_path):

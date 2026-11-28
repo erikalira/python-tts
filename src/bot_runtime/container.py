@@ -250,7 +250,7 @@ class Container:
                 providers,
                 max_subscriptions_per_guild=config.stream_max_subscriptions_per_guild,
             ),
-            remove_streamer=RemoveStreamer(repository, providers, announcer),
+            remove_streamer=RemoveStreamer(repository, announcer),
             list_streamers=ListStreamers(repository),
         )
 

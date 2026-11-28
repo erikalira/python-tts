@@ -76,7 +76,7 @@ StreamNotificationRepository
   get/set announcement channel (guild)
   add/remove/list subscriptions (guild)
   list_all_subscriptions() -> grouped by (platform, channel_id)
-  record_announced / record_offline_miss / clear_live
+  record_announced / record_live_seen / record_offline_miss / clear_live
 
 StreamAnnouncer
   post(guild_id, announcement_channel_id, LiveStream) -> AnnounceResult(message_id) | failure kind
@@ -138,9 +138,12 @@ renaming a column later would need a migration. `live_channel_id` satisfies
 "delete from the channel it was posted in". `platform_channel_id` is TEXT
 because YouTube IDs are strings.
 
-- `RemoveStreamer` resolves the input through the provider to get
-  `platform_channel_id`. It never matches the stored `display_name`, which is
-  stale after an offline rename and can differ from the login.
+- `RemoveStreamer` takes the stored identity `(platform, platform_channel_id)`
+  that the `/streams remove` autocomplete returns (D7). It never calls the
+  provider, so banned, deleted or renamed channels can still be removed. It never
+  matches the stored `display_name`, which goes stale after an offline rename. If
+  the value typed is not a valid autocomplete value, the command replies "not
+  registered".
 - The `record_*` methods update existing rows only. They never re-create a
   registration that `/streams remove` deleted while a post was in flight: in
   Postgres the `UPDATE` matches no row, and the JSON repo behaves the same way.
@@ -174,9 +177,14 @@ for platform, refs in subs.by_platform():
 - Each guild/subscription step is isolated with its own exception handling. One
   bad guild cannot abort the cycle.
 - `already_gone` and `not_found` on delete clear the state (spec: moderator
-  deleted it). `forbidden` on post logs and does not set state, so it retries on
-  the next check. That is bounded by the 60 s interval and logged at a
-  rate-limited level.
+  deleted it). `forbidden` on delete also clears the state and logs a warning;
+  keeping it would block that streamer's next announcement forever. A transient
+  `failed` keeps the state and retries. `forbidden` on post logs and does not set
+  state, so it retries on the next check. That is bounded by the 60 s interval.
+- If a post succeeds but `record_announced` finds no row (the streamer was
+  removed mid-post), the poller deletes the orphan message.
+- `record_live_seen` (reset misses, refresh `display_name`) belongs to the
+  repository contract alongside the other `record_*` methods.
 - Display-name refresh comes for free from the `live_status` response while
   live. Offline renames are picked up at the next live session.
 
@@ -190,8 +198,14 @@ the restart reconciliation happens.
 ### D7. Presentation
 - `/streams` is an `app_commands.Group` with `set-channel`, `add`, `remove`,
   `list`, registered with the existing tree and `DiscordCommandTranslator`.
-- `set-channel` takes a text-channel parameter. The `streams` suggestion is an
-  autocomplete that ranks a text channel named `streams` first.
+- `set-channel` takes an optional native text-channel parameter. discord.py
+  allows autocomplete only on string and number options, not on channel options.
+  When the parameter is omitted, the bot uses the text channel named `streams`,
+  or asks the admin to pick one when none exists.
+- `remove` takes a string option with autocomplete over the guild's
+  registrations. Each choice is labelled with the display name and platform, and
+  its value encodes `platform:platform_channel_id`. That value is parsed in
+  presentation and handed to `RemoveStreamer` as a typed identity.
 - Permission check reuses `_can_manage_guild`. The bot's own channel
   permissions (`view_channel`, `send_messages`, `embed_links`) are checked from
   `channel.permissions_for(guild.me)` at set time. Deleting its own messages

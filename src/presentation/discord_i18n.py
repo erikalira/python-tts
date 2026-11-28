@@ -314,6 +314,7 @@ _COMMAND_TRANSLATIONS: dict[str, dict[str, str]] = {
         "cmd.streams.remove.description": "Remove um streamer e apaga o anúncio ativo dele",
         "cmd.streams.list.description": "Mostra os streamers registrados e quem está ao vivo",
         "cmd.streams.streamer": "Nome do canal ou URL (ex.: ilra ou https://twitch.tv/ilra)",
+        "cmd.streams.remove_streamer": "Escolha o streamer registrado a remover",
     },
     "en-US": {
         "cmd.join.description": "Make the bot join your voice channel",
@@ -339,6 +340,7 @@ _COMMAND_TRANSLATIONS: dict[str, dict[str, str]] = {
         "cmd.streams.remove.description": "Remove a streamer and delete their active announcement",
         "cmd.streams.list.description": "Show registered streamers and who is live",
         "cmd.streams.streamer": "Channel name or URL (e.g. ilra or https://twitch.tv/ilra)",
+        "cmd.streams.remove_streamer": "Pick the registered streamer to remove",
     },
 }
 

@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import logging
 import platform
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 
 import discord
+from discord.app_commands import Choice
 
 from src.application.dto import ConfigureTTSResult, TTSConfigurationData
 from src.application.stream_notifications import (
@@ -497,12 +499,29 @@ _ADD_FAILURE_KEYS = {
     AddStreamerStatus.INVALID_INPUT: "streams.invalid_input",
     AddStreamerStatus.UNAVAILABLE: "streams.unavailable",
 }
-_REMOVE_FAILURE_KEYS = {
-    RemoveStreamerStatus.NOT_REGISTERED: "streams.remove.not_registered",
-    RemoveStreamerStatus.UNSUPPORTED_PLATFORM: "streams.unsupported_platform",
-    RemoveStreamerStatus.INVALID_INPUT: "streams.invalid_input",
-    RemoveStreamerStatus.UNAVAILABLE: "streams.unavailable",
-}
+_AUTOCOMPLETE_LIMIT = 25
+_CHOICE_LIMIT = 100  # Discord caps choice names and values at 100 characters
+_CHOICE_PLATFORM = re.compile(r"[a-z0-9_]+")
+_CHOICE_CHANNEL_ID = re.compile(r"[A-Za-z0-9_\-]+")
+
+
+@dataclass(frozen=True)
+class StreamChoice:
+    """A registration picked in `/streams remove`: the stored identity, not a name."""
+
+    platform: str
+    platform_channel_id: str
+
+    def encode(self) -> str:
+        return f"{self.platform}:{self.platform_channel_id}"
+
+    @classmethod
+    def parse(cls, value: str) -> StreamChoice | None:
+        """Parse an autocomplete value; anything else a user typed yields None."""
+        platform, separator, channel_id = (value or "").strip().partition(":")
+        if not (_CHOICE_PLATFORM.fullmatch(platform) and separator and _CHOICE_CHANNEL_ID.fullmatch(channel_id)):
+            return None
+        return cls(platform, channel_id)
 
 
 class DiscordStreamsCommandHandler:
@@ -585,15 +604,40 @@ class DiscordStreamsCommandHandler:
         if use_cases is None or interaction.guild is None:
             return
         guild_id = interaction.guild.id
+        choice = StreamChoice.parse(streamer)
 
         async def action() -> str:
-            result = await use_cases.remove_streamer.execute(guild_id, streamer)
+            if choice is None:  # typed text that is not an autocomplete value
+                return self._messages.text("streams.remove.not_registered", locale)
+            result = await use_cases.remove_streamer.execute(guild_id, choice.platform, choice.platform_channel_id)
             if result.status is RemoveStreamerStatus.REMOVED and result.ref is not None:
                 key = "streams.remove.ok_deleted" if result.announcement_deleted else "streams.remove.ok"
                 return self._messages.text(key, locale, name=result.ref.display_name)
-            return self._messages.text(_REMOVE_FAILURE_KEYS.get(result.status, "streams.error"), locale)
+            return self._messages.text("streams.remove.not_registered", locale)
 
         await self._run(interaction, locale, action)
+
+    async def autocomplete_registrations(self, interaction: discord.Interaction, current: str) -> list[Choice[str]]:
+        """Offer this server's registrations for `/streams remove`; never another server's."""
+        if self._use_cases is None or not interaction.guild:
+            return []
+        try:
+            listing = await self._use_cases.list_streamers.execute(interaction.guild.id)
+        except Exception as exc:
+            logger.error("[STREAMS] Autocomplete failed for guild %s: %s", interaction.guild.id, exc)
+            return []
+        needle = (current or "").strip().lower()
+        choices: list[Choice[str]] = []
+        for sub in listing.subscriptions:
+            if needle and needle not in sub.display_name.lower():
+                continue
+            value = StreamChoice(sub.platform, sub.platform_channel_id).encode()
+            if len(value) > _CHOICE_LIMIT:
+                continue
+            choices.append(Choice(name=f"{sub.display_name} ({sub.platform})"[:_CHOICE_LIMIT], value=value))
+            if len(choices) == _AUTOCOMPLETE_LIMIT:
+                break
+        return choices
 
     async def handle_list(self, interaction: discord.Interaction, locale: str) -> None:
         use_cases = await self._admit(interaction, locale, requires_manage_guild=False)
