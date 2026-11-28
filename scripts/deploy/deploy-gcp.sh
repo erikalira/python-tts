@@ -160,9 +160,14 @@ main() {
   # first connection asks to confirm the key, later ones verify it.
   local ssh_opts=(-o "HostKeyAlias=${GCP_INSTANCE}" -o ConnectTimeout=15)
 
+  # Built and escaped locally on purpose: the remote shell receives literal
+  # values, so an APP_DIR override cannot inject commands on the host.
+  local remote_cmd
+  printf -v remote_cmd '%q %q' "${APP_DIR}/scripts/vm-deploy.sh" "${target}"
+
   local rc=0
-  ssh "${ssh_opts[@]}" "${DEPLOY_USER}@${host}" \
-    "${APP_DIR}/scripts/vm-deploy.sh ${target}" || rc=$?
+  # shellcheck disable=SC2029  # client-side expansion is intended; values escaped above
+  ssh "${ssh_opts[@]}" "${DEPLOY_USER}@${host}" "${remote_cmd}" || rc=$?
 
   if [ "${rc}" -eq 255 ]; then
     fail "SSH to ${host} failed. If your public IP changed, update ssh_allowed_cidrs in infra/environments/gcp/terraform.tfvars and run 'tofu apply'." 3
