@@ -369,18 +369,15 @@ configuration locally from the example:
 
 ```bash
 cp .env.vm.example .env.vm   # fill DISCORD_TOKEN, BOT_SPEAK_TOKEN, BOT_IMAGE; PUBLIC_HOSTNAME only for HTTPS
-./scripts/deploy/vm-bootstrap-env.sh --host <PUBLIC_IP> --env-file ./.env.vm
+./scripts/deploy/vm-bootstrap-env.sh --iap --env-file ./.env.vm   # GCP (IAP-only SSH)
+# OCI variant, direct SSH from an allowlisted address:
+# ./scripts/deploy/vm-bootstrap-env.sh --host <PUBLIC_IP> --env-file ./.env.vm
 ```
 
 The script installs `.env.vm` as `/opt/python-tts/.env.runtime` with mode `0600`
 and copies the compose file, Caddyfile, and deploy script. It refuses to run if
 `DISCORD_TOKEN` or `BOT_SPEAK_TOKEN` is empty or a placeholder. `.env.vm` holds
 real secrets: store it in a password manager and delete the local copy.
-
-**Known gap.** `vm-bootstrap-env.sh` uses plain `ssh`/`scp` to `--host`, which
-the IAP-only firewall on GCP rejects, and it has no IAP mode. It was written for
-the OCI host and for a GCP host whose rule admitted a direct address. How the
-current GCP host was bootstrapped is not recorded in the repository.
 
 Editing the file later is a one-time step per new variable (for example the
 Twitch credentials above), not part of each release. It never leaves the host

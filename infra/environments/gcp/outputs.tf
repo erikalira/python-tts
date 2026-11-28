@@ -14,8 +14,8 @@ output "public_ip_is_static" {
 }
 
 output "ssh_command" {
-  description = "Ready to use SSH command for the bot host."
-  value       = "ssh ${module.bot_host.ssh_user}@${module.bot_host.public_ip}"
+  description = "Ready to use SSH command for the bot host. SSH is admitted only through IAP, so a direct ssh to the public IP times out. The instance name mirrors the module's \"$${var.name_prefix}-bot\"."
+  value       = "gcloud compute ssh ${module.bot_host.ssh_user}@${var.name_prefix}-bot --zone ${var.zone} --tunnel-through-iap"
 }
 
 output "app_dir" {

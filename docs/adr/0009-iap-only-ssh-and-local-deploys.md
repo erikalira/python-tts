@@ -51,8 +51,8 @@ CIDR. In practice:
 - Ephemeral IP changes and the maintainer's own IP no longer affect deploys.
 - The `Deploy Cloud VM` workflow's real-deploy mode is unused; its `dry_run`
   mode remains useful.
-- `vm-bootstrap-env.sh` still uses direct `ssh`/`scp` and does not work against
-  the IAP-only rule (first-time setup gap).
+- First-time setup uses `vm-bootstrap-env.sh --iap` on GCP; `--host` (direct
+  SSH) remains for hosts whose firewall admits an allowlisted address, such as OCI.
 - Operational procedure lives in
   [SMALL_CLOUD_VM_DEPLOY.md](../deploy/SMALL_CLOUD_VM_DEPLOY.md#access).
 
