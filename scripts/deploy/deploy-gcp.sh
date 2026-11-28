@@ -1,17 +1,17 @@
 #!/usr/bin/env bash
 #
-# One-command deploy of a released bot image to the GCP e2-micro host.
+# Deploy a released bot image to the GCP e2-micro host.
 #
-# Runs on the maintainer's machine. Deploys stay manual and SSH stays
-# allowlisted to the maintainer's address (see AGENTS.md and ADR 0008); this
-# script only removes the manual steps around vm-deploy.sh:
+# Runs on the maintainer's machine. Deploys stay manual (see ADR 0009 and
+# docs/deploy/SMALL_CLOUD_VM_DEPLOY.md). Production SSH goes through Identity-Aware Proxy: the firewall
+# only admits Google's IAP range on port 22, so a direct `ssh <ip>` times out.
+# This script removes the manual steps around vm-deploy.sh:
 #
 #   - optionally waits for the Release workflow of the tag to finish;
-#   - resolves the instance's current public IP through gcloud, because the
-#     ephemeral IP changes whenever the instance is stopped or recreated;
-#   - pins the SSH host key to the instance name instead of the IP, so an IP
-#     change does not trigger a host key prompt while a substituted host still
-#     fails verification;
+#   - checks that the instance is RUNNING;
+#   - connects with `gcloud compute ssh --tunnel-through-iap`, which addresses
+#     the instance by name (the ephemeral public IP is irrelevant) and pins the
+#     host key per instance ID in ~/.ssh/google_compute_known_hosts;
 #   - runs vm-deploy.sh on the host and prints the resulting /health.
 #
 #   ./deploy-gcp.sh v1.2.5            deploy a released tag
@@ -19,14 +19,13 @@
 #   ./deploy-gcp.sh --rollback        redeploy the recorded previous version
 #
 # Exit codes: 0 success, 1 usage or validation failure, 2 remote deploy
-# failure, 3 SSH connection failure.
+# failure, 3 SSH/IAP connection failure.
 set -euo pipefail
 
 GCP_INSTANCE="${GCP_INSTANCE:-python-tts-bot}"
 GCP_ZONE="${GCP_ZONE:-us-central1-a}"
 GCP_PROJECT="${GCP_PROJECT:-}"
 DEPLOY_USER="${DEPLOY_USER:-ubuntu}"
-DEPLOY_HOST="${DEPLOY_HOST:-}"
 APP_DIR="${APP_DIR:-/opt/python-tts}"
 RELEASE_WORKFLOW="${RELEASE_WORKFLOW:-release.yml}"
 
@@ -47,12 +46,13 @@ Usage:
 
 Options:
   --wait          Wait for the tag's Release workflow run to succeed (needs gh)
-  --host <ip>     Skip gcloud lookup and connect to this address
   -h, --help      Show this help
+
+Connects through IAP with `gcloud compute ssh --tunnel-through-iap`.
 
 Environment overrides:
   GCP_INSTANCE (python-tts-bot), GCP_ZONE (us-central1-a), GCP_PROJECT,
-  DEPLOY_USER (ubuntu), DEPLOY_HOST, APP_DIR (/opt/python-tts),
+  DEPLOY_USER (ubuntu), APP_DIR (/opt/python-tts),
   RELEASE_WORKFLOW (release.yml)
 USAGE
 }
@@ -61,29 +61,25 @@ require() {
   command -v "$1" >/dev/null 2>&1 || fail "'$1' is required: $2"
 }
 
-resolve_host() {
-  if [ -n "${DEPLOY_HOST}" ]; then
-    printf '%s' "${DEPLOY_HOST}"
-    return
-  fi
+project_args=()
 
-  require gcloud "install the Google Cloud CLI, or pass --host <ip>."
-
-  local project_args=()
-  [ -n "${GCP_PROJECT}" ] && project_args=(--project "${GCP_PROJECT}")
-
-  local status ip
+check_instance() {
+  local status
   if ! status="$(gcloud compute instances describe "${GCP_INSTANCE}" \
     --zone "${GCP_ZONE}" "${project_args[@]}" --format='value(status)' 2>&1)"; then
     fail "Could not describe instance ${GCP_INSTANCE} in ${GCP_ZONE}: ${status}"
   fi
   [ "${status}" = "RUNNING" ] || fail "Instance ${GCP_INSTANCE} is ${status}, not RUNNING."
+}
 
-  ip="$(gcloud compute instances describe "${GCP_INSTANCE}" \
+# Runs one already-escaped command on the host through IAP. gcloud hands the
+# string to the remote shell unchanged, so callers escape values with %q.
+remote() {
+  gcloud compute ssh "${DEPLOY_USER}@${GCP_INSTANCE}" \
     --zone "${GCP_ZONE}" "${project_args[@]}" \
-    --format='value(networkInterfaces[0].accessConfigs[0].natIP)')"
-  [ -n "${ip}" ] || fail "Instance ${GCP_INSTANCE} has no public IP."
-  printf '%s' "${ip}"
+    --tunnel-through-iap \
+    --quiet \
+    --command "$1"
 }
 
 wait_for_release() {
@@ -113,11 +109,6 @@ main() {
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --wait) wait_release=true ;;
-      --host)
-        [ "$#" -ge 2 ] || fail "--host needs an address."
-        DEPLOY_HOST="$2"
-        shift
-        ;;
       -h | --help)
         usage
         exit 0
@@ -146,19 +137,18 @@ main() {
     fail "Invalid release tag '${target}'. Expected a semantic tag such as v1.2.5."
   fi
 
+  # Checked before waiting on the release, so a missing CLI fails in seconds,
+  # not after the workflow finishes.
+  require gcloud "install the Google Cloud CLI and run 'gcloud auth login'."
+  [ -n "${GCP_PROJECT}" ] && project_args=(--project "${GCP_PROJECT}")
+
   if [ "${wait_release}" = true ]; then
     [ "${target}" != "--rollback" ] || fail "--wait applies to a release tag, not --rollback."
     wait_for_release "${target}"
   fi
 
-  local host
-  host="$(resolve_host)"
-  log "Target: ${DEPLOY_USER}@${host} (${GCP_INSTANCE})"
-
-  # HostKeyAlias keys known_hosts by instance name, so the pinned key survives
-  # an ephemeral IP change. StrictHostKeyChecking stays at its default: the
-  # first connection asks to confirm the key, later ones verify it.
-  local ssh_opts=(-o "HostKeyAlias=${GCP_INSTANCE}" -o ConnectTimeout=15)
+  check_instance
+  log "Target: ${DEPLOY_USER}@${GCP_INSTANCE} (${GCP_ZONE}, via IAP)"
 
   # Built and escaped locally on purpose: the remote shell receives literal
   # values, so an APP_DIR override cannot inject commands on the host.
@@ -166,18 +156,17 @@ main() {
   printf -v remote_cmd '%q %q' "${APP_DIR}/scripts/vm-deploy.sh" "${target}"
 
   local rc=0
-  # shellcheck disable=SC2029  # client-side expansion is intended; values escaped above
-  ssh "${ssh_opts[@]}" "${DEPLOY_USER}@${host}" "${remote_cmd}" || rc=$?
+  remote "${remote_cmd}" || rc=$?
 
+  # ssh reports connection failures as 255; gcloud passes that through.
   if [ "${rc}" -eq 255 ]; then
-    fail "SSH to ${host} failed. If your public IP changed, update ssh_allowed_cidrs in infra/environments/gcp/terraform.tfvars and run 'tofu apply'." 3
+    fail "SSH through IAP to ${GCP_INSTANCE} failed. Check 'gcloud auth login', the IAP-tunnel IAM role and the python-tts-allow-ssh firewall rule (35.235.240.0/20)." 3
   fi
-  [ "${rc}" -eq 0 ] || fail "vm-deploy.sh exited with ${rc}. Roll back with: $0 --rollback" 2
+  [ "${rc}" -eq 0 ] || fail "vm-deploy.sh (or gcloud) exited with ${rc}. Roll back with: $0 --rollback" 2
 
   local health
-  health="$(ssh "${ssh_opts[@]}" "${DEPLOY_USER}@${host}" \
-    "curl --fail --silent --max-time 10 http://127.0.0.1:10000/health")" \
-    || fail "Deploy reported success but /health is not answering." 2
+  health="$(remote "curl --fail --silent --max-time 10 http://127.0.0.1:10000/health")" \
+    || fail "Deploy reported success but /health is not answering. Roll back with: $0 --rollback" 2
   log "Health: ${health}"
 }
 

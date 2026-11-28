@@ -1,0 +1,134 @@
+#!/usr/bin/env bash
+#
+# Cut a release and deploy it to production in one command.
+#
+# Runs on the maintainer's machine:
+#
+#   1. pre-flight: on main, clean tree, level with origin/main, the tag is new
+#      and matches src/__version__.py, and gh/gcloud are ready;
+#   2. creates and pushes the tag, which starts the Release workflow;
+#   3. hands over to deploy-gcp.sh --wait, which waits for that workflow,
+#      deploys over IAP and prints /health (or the rollback command).
+#
+#   ./release.sh v1.4.1          ask for confirmation, then release and deploy
+#   ./release.sh --yes v1.4.1    no confirmation prompt
+#
+# Exit codes: 0 success, 1 pre-flight or usage failure; after the tag is
+# pushed, deploy-gcp.sh's exit codes apply (2 deploy failure, 3 SSH/IAP).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+REPO_ROOT="$(cd "${SCRIPT_DIR}/../.." && pwd)"
+VERSION_FILE="${REPO_ROOT}/src/__version__.py"
+REMOTE="${RELEASE_REMOTE:-origin}"
+BRANCH="main"
+
+log() {
+  printf '[release] %s\n' "$*"
+}
+
+fail() {
+  printf '[release] ERROR: %s\n' "$1" >&2
+  exit 1
+}
+
+usage() {
+  cat <<'USAGE'
+Usage:
+  release.sh [--yes] <release_tag>   Tag, publish and deploy, e.g. v1.4.1
+
+Options:
+  -y, --yes       Do not ask for confirmation before pushing the tag
+  -h, --help      Show this help
+
+The tag must equal "v" + __version__ in src/__version__.py; bump and commit
+the version on main first. Rollback: deploy-gcp.sh --rollback
+USAGE
+}
+
+preflight() {
+  local tag="$1"
+
+  command -v gh >/dev/null 2>&1 || fail "'gh' is required to wait for the Release workflow."
+  command -v gcloud >/dev/null 2>&1 || fail "'gcloud' is required to deploy through IAP."
+  gh auth status >/dev/null 2>&1 || fail "gh is not authenticated. Run 'gh auth login'."
+
+  cd "${REPO_ROOT}"
+
+  local current
+  current="$(git rev-parse --abbrev-ref HEAD)"
+  [ "${current}" = "${BRANCH}" ] || fail "On '${current}', not '${BRANCH}'."
+
+  [ -z "$(git status --porcelain)" ] || fail "Working tree is not clean. Commit or stash first."
+
+  git fetch --quiet "${REMOTE}" "${BRANCH}" || fail "Could not fetch ${REMOTE}/${BRANCH}."
+  local head upstream
+  head="$(git rev-parse HEAD)"
+  upstream="$(git rev-parse "${REMOTE}/${BRANCH}")"
+  [ "${head}" = "${upstream}" ] \
+    || fail "HEAD is not ${REMOTE}/${BRANCH}. Push your commits or run 'git pull --ff-only'."
+
+  git rev-parse --quiet --verify "refs/tags/${tag}" >/dev/null \
+    && fail "Tag ${tag} already exists locally."
+  [ -z "$(git ls-remote --tags "${REMOTE}" "refs/tags/${tag}")" ] \
+    || fail "Tag ${tag} already exists on ${REMOTE}."
+
+  local version
+  version="$(sed -nE 's/^__version__[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' "${VERSION_FILE}")"
+  [ -n "${version}" ] || fail "Could not read __version__ from ${VERSION_FILE}."
+  [ "${tag}" = "v${version}" ] \
+    || fail "Tag ${tag} does not match __version__ ${version} (expected v${version})."
+}
+
+main() {
+  local assume_yes=false tag=""
+
+  while [ "$#" -gt 0 ]; do
+    case "$1" in
+      -y | --yes) assume_yes=true ;;
+      -h | --help)
+        usage
+        exit 0
+        ;;
+      v*)
+        [ -z "${tag}" ] || fail "Pass exactly one release tag."
+        tag="$1"
+        ;;
+      *)
+        usage >&2
+        fail "Unknown argument: $1"
+        ;;
+    esac
+    shift
+  done
+
+  [ -n "${tag}" ] || {
+    usage >&2
+    exit 1
+  }
+  printf '%s' "${tag}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
+    || fail "Invalid release tag '${tag}'. Expected a semantic tag such as v1.4.1."
+
+  preflight "${tag}"
+  log "Pre-flight passed: ${tag} at $(git rev-parse --short HEAD) on ${BRANCH}."
+
+  if [ "${assume_yes}" != true ]; then
+    local answer=""
+    read -r -p "[release] Push ${tag} to ${REMOTE} and deploy it to production? [y/N] " answer
+    case "${answer}" in
+      y | Y | yes | YES) ;;
+      *) fail "Aborted; nothing was tagged." ;;
+    esac
+  fi
+
+  git tag "${tag}"
+  if ! git push "${REMOTE}" "refs/tags/${tag}"; then
+    git tag -d "${tag}" >/dev/null
+    fail "Could not push ${tag}; the local tag was removed."
+  fi
+  log "Pushed ${tag}. Handing over to deploy-gcp.sh."
+
+  exec "${SCRIPT_DIR}/deploy-gcp.sh" --wait "${tag}"
+}
+
+main "$@"

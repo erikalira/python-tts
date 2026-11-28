@@ -38,38 +38,27 @@ imports between layers.
 
 The Discord bot runs in production on a **GCP e2-micro** (`us-central1`, amd64),
 not on the OCI Ampere A1 host the deployment guide presents as preferred. The
-OCI environment is fully provisioned except for the instance: every apply so far
-has returned `Out of host capacity`. Its network resources cost nothing and are
-left in place, so a later `tofu apply` creates only the missing instance.
+OCI environment is provisioned except for the instance (every apply so far
+returned `Out of host capacity`); a later `tofu apply` creates only the missing
+instance.
 
-**Deploys are manual, by decision.** The `Deploy Cloud VM` workflow connects over
-SSH from a GitHub-hosted runner, and the firewall restricts port 22 to the
-maintainer's own address. Do not propose its real-deploy mode or widening
-`ssh_allowed_cidrs` to GitHub's runner ranges. Deploy over SSH instead:
+**Deploys are manual, by decision, and run from the maintainer's machine.**
+Release and deploy with `./scripts/deploy/release.sh vX.Y.Z`; roll back with
+`./scripts/deploy/deploy-gcp.sh --rollback`. SSH to the host goes through IAP
+(`gcloud compute ssh --tunnel-through-iap`), not a direct connection. Do not
+propose the `Deploy Cloud VM` workflow's real-deploy mode, or allowlisting
+GitHub runner ranges, a personal IP, or any other direct-SSH path in the
+firewall.
 
-```bash
-ssh ubuntu@<HOST> '/opt/python-tts/scripts/vm-deploy.sh v1.2.5'
-ssh ubuntu@<HOST> '/opt/python-tts/scripts/vm-deploy.sh --rollback'
-```
+Release tags are `vX.Y.Z` in git and publish to GHCR without the `v`; the
+tooling resolves it. Create a tag only after committing, and let `release.sh`
+do it: it requires a clean `main` level with `origin/main` and a tag equal to
+`src/__version__.py`.
 
-The workflow's `dry_run: true` mode does work from CI and is worth running first:
-it confirms a release tag exists for the architecture given in `target_arch`.
-Production is amd64, so use `amd64` unless checking the OCI arm64 host — a
-manifest can carry one architecture without the other.
-
-Two things that break quietly:
-
-- The GCP public IP is ephemeral, so recreating the instance changes it.
-- SSH is allowlisted to one address; if the maintainer's IP changes, SSH stops
-  working until `ssh_allowed_cidrs` is updated and `tofu apply` re-run.
-
-Release tags publish to GHCR **without the leading `v`**: `v1.2.3` becomes
-`1.2.3`. The deploy tooling accepts the git-tag form and resolves it. Create the
-tag only after committing — the Release workflow builds whatever commit the tag
-points at.
-
-See `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md` and
-`docs/adr/0008-oci-ampere-a1-deployment-target.md`.
+Procedure, access troubleshooting and first-time setup:
+`docs/deploy/SMALL_CLOUD_VM_DEPLOY.md`. Decisions:
+`docs/adr/0008-oci-ampere-a1-deployment-target.md` and
+`docs/adr/0009-iap-only-ssh-and-local-deploys.md`.
 
 # Validation
 

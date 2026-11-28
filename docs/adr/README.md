@@ -17,4 +17,5 @@ observability, or operating model.
 - [0006-opentofu-infrastructure-baseline.md](0006-opentofu-infrastructure-baseline.md)
 - [0007-argocd-gitops-deployments.md](0007-argocd-gitops-deployments.md)
 - [0008-oci-ampere-a1-deployment-target.md](0008-oci-ampere-a1-deployment-target.md)
+- [0009-iap-only-ssh-and-local-deploys.md](0009-iap-only-ssh-and-local-deploys.md)
 
