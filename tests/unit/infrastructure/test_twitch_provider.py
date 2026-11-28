@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import logging
+from unittest.mock import Mock
 
 import pytest
-from aiohttp import web
+from aiohttp import ClientConnectorError, web
 from aiohttp.test_utils import TestServer
 
 from src.application.stream_notifications import LookupStatus
@@ -421,14 +422,18 @@ async def test_aiohttp_transport_post_form_and_non_json_body(local_server):
     assert html.status == 200 and html.body is None
 
 
-async def test_aiohttp_transport_maps_timeout_and_connection_errors(local_server):
+async def test_aiohttp_transport_maps_timeout_and_connection_errors(local_server, monkeypatch):
     server, _ = local_server
     transport = AiohttpTransport()
 
     with pytest.raises(TransportError) as timeout:
         await transport.request("GET", str(server.make_url("/slow")), timeout_seconds=0.05)
+    session = transport._session
+    assert session is not None
+    connector_error = ClientConnectorError(None, OSError("connection refused"))
+    monkeypatch.setattr(session, "request", Mock(side_effect=connector_error))
     with pytest.raises(TransportError) as refused:
-        await transport.request("GET", "http://127.0.0.1:1/never", timeout_seconds=1)
+        await transport.request("GET", str(server.make_url("/never")), timeout_seconds=1)
     await transport.aclose()
 
     assert timeout.value.reason == "timeout"
