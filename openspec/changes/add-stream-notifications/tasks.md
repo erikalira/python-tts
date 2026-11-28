@@ -46,5 +46,11 @@
 - [x] 7.1 Run the full unit suite with `.venv/bin/python -m pytest tests/unit` and the coverage gate; verify both pass without lowering the threshold
 - [x] 7.2 Validate both runtimes: bot starts with and without Twitch credentials (`/streams` registered, poller running only with credentials); Desktop App startup is unaffected (`app.py` imports and its test suite pass)
 - [ ] 7.3 Manual end-to-end on a test server with real credentials: set channel, add a live and an offline streamer, observe the announcement, end the stream and observe deletion after two checks, restart the bot mid-stream and confirm no duplicate
-- [ ] 7.4 Independent reviews after the last edit: Gard (credentials handling, logging, outbound calls), Archie (contracts and data model), Pipe (SQL file, compose/k8s mounts, env rollout); record findings and resolutions
-- [ ] 7.5 Run `graphify update .` and `openspec validate add-stream-notifications --strict`; verify both succeed
+- [x] 7.4 Independent reviews after the last edit: Gard (credentials handling, logging, outbound calls), Archie (contracts and data model), Pipe (SQL file, compose/k8s mounts, env rollout); record findings and resolutions
+  - Archie (pre-implementation): approved with conditions, no veto. The conditions were folded into D2/D4/D5 and tasks 1.3, 1.4, 2.4 and 4.1.
+  - Gard: no veto. Fixed: markdown escaping of titles and names, and class-only failure logs in the handler paths. Rejected: `default_member_permissions` on the group, because it would hide `/streams list`, which the spec opens to every member.
+  - Archie (post-implementation): no veto. Fixed: URL path extraction moved to the provider (D3), and providers held in a mapping in the container.
+  - Pipe: no block on the VM/JSON path. Fixed: Twitch and Fish env passthrough in `docker-compose.prod.yml`; runbook row and `DROP TABLE` rollback; `ON_ERROR_STOP=1`; VM `--force-recreate` note and configs ownership pre-check; poller start/stop INFO lines.
+  - Quinn (fix round, after the last code edit): approved, no veto. Accepted: the poller's "Check failed" log keeps its traceback, because the runbook relies on it (logs are internal). Open LOW items, not acted on: underscores escaped inside raw URLs in titles, and no test asserting the escaped category.
+  - Verified that `docker-compose.vm.yml` forwards the `.env.runtime` keys through `env_file`.
+- [x] 7.5 Run `graphify update .` and `openspec validate add-stream-notifications --strict`; verify both succeed
