@@ -483,6 +483,26 @@ Equivalently, from the instance:
 ssh ubuntu@<PUBLIC_IP> '/opt/python-tts/scripts/vm-deploy.sh v1.2.3'
 ```
 
+### One command on GCP
+
+For the GCP e2-micro host, `scripts/deploy/deploy-gcp.sh` wraps that SSH call
+from your own machine, so a release is tag, push, one command:
+
+```bash
+git tag v1.2.3 && git push origin v1.2.3
+./scripts/deploy/deploy-gcp.sh --wait v1.2.3   # waits for Release, then deploys
+./scripts/deploy/deploy-gcp.sh --rollback      # if the new version misbehaves
+```
+
+It needs `gcloud` (authenticated against the project) and, for `--wait`, `gh`.
+It looks up the instance's current public IP through `gcloud`, so the
+ephemeral IP changing is no longer a manual step. It also pins the SSH host key
+to the instance name (`HostKeyAlias`) instead of the IP. The first connection
+asks you to confirm the key; later ones verify it even after the IP changes.
+If SSH cannot connect, the usual cause is that your own IP changed: update
+`ssh_allowed_cidrs` and re-run `tofu apply`. Override the defaults with
+`GCP_INSTANCE`, `GCP_ZONE`, `GCP_PROJECT`, `DEPLOY_USER`, or `--host <ip>`.
+
 ### Git tag vs registry tag
 
 Always pass the git tag form, `v1.2.3`. The release workflow publishes through
