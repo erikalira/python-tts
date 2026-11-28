@@ -30,6 +30,8 @@ from src.presentation.discord_command_handlers import (
     DiscordAboutCommandHandler,
     DiscordConfigCommandHandler,
     DiscordServerConfigCommandHandler,
+    DiscordStreamsCommandHandler,
+    StreamCommandUseCases,
 )
 from src.presentation.discord_i18n import (
     DiscordCommandTranslator,
@@ -65,6 +67,7 @@ class DiscordCommands:
         rate_limit_max_requests: int = 0,
         rate_limit_window_seconds: float = 0,
         interface_language_use_case: ConfigureInterfaceLanguageUseCase | None = None,
+        stream_use_cases: StreamCommandUseCases | None = None,
     ) -> None:
         self._tree = tree
         self._speak_use_case = speak_use_case
@@ -86,6 +89,7 @@ class DiscordCommands:
         self._config_handler = DiscordConfigCommandHandler(config_use_case, tts_catalog)
         self._server_config_handler = DiscordServerConfigCommandHandler(config_use_case, tts_catalog)
         self._about_handler = DiscordAboutCommandHandler()
+        self._streams_handler = DiscordStreamsCommandHandler(stream_use_cases)
         self._speak_request_builder = DiscordSpeakRequestBuilder(config_use_case, tts_catalog)
         self._register_commands()
 
@@ -151,6 +155,39 @@ class DiscordCommands:
         @self._tree.command(name="about", description=command_text("cmd.about.description"))
         async def about(interaction: discord.Interaction) -> None:
             await self._handle_about(interaction)
+
+        self._register_streams_commands()
+
+    def _register_streams_commands(self) -> None:
+        """Register `/streams`. Always present; replies "not configured" when the feature is off."""
+        streams = app_commands.Group(name="streams", description=command_text("cmd.streams.description"))
+
+        # A native channel option cannot carry autocomplete (Discord only allows it on
+        # string, integer and number options), so the `streams` suggestion is the
+        # default used when the option is omitted.
+        @streams.command(name="set-channel", description=command_text("cmd.streams.set_channel.description"))
+        @app_commands.describe(channel=command_text("cmd.streams.channel"))
+        async def streams_set_channel(
+            interaction: discord.Interaction,
+            channel: discord.TextChannel | None = None,
+        ) -> None:
+            await self._streams_handler.handle_set_channel(interaction, channel, self._resolve_locale(interaction))
+
+        @streams.command(name="add", description=command_text("cmd.streams.add.description"))
+        @app_commands.describe(streamer=command_text("cmd.streams.streamer"))
+        async def streams_add(interaction: discord.Interaction, streamer: str) -> None:
+            await self._streams_handler.handle_add(interaction, streamer, self._resolve_locale(interaction))
+
+        @streams.command(name="remove", description=command_text("cmd.streams.remove.description"))
+        @app_commands.describe(streamer=command_text("cmd.streams.streamer"))
+        async def streams_remove(interaction: discord.Interaction, streamer: str) -> None:
+            await self._streams_handler.handle_remove(interaction, streamer, self._resolve_locale(interaction))
+
+        @streams.command(name="list", description=command_text("cmd.streams.list.description"))
+        async def streams_list(interaction: discord.Interaction) -> None:
+            await self._streams_handler.handle_list(interaction, self._resolve_locale(interaction))
+
+        self._tree.add_command(streams)
 
     def command_translator(self) -> DiscordCommandTranslator:
         return DiscordCommandTranslator()

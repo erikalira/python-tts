@@ -12,6 +12,8 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
       - ./deploy/postgres/001_bot_config_schema.sql:/docker-entrypoint-initdb.d/001_bot_config_schema.sql:ro
+      - ./deploy/postgres/002_interface_language_preferences.sql:/docker-entrypoint-initdb.d/002_interface_language_preferences.sql:ro
+      - ./deploy/postgres/003_stream_notifications.sql:/docker-entrypoint-initdb.d/003_stream_notifications.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s

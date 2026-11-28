@@ -308,3 +308,40 @@ Record the degraded engine, external dependency status, error codes, and the
 fallback used. If the fallback must stay longer than one release window, update
 the deploy notes so the temporary state is visible.
 
+## Stream Notifications Not Appearing
+
+Applies to the optional `/streams` live announcements. The poller logs under the `[STREAMS]` and `[TWITCH]`
+prefixes; none of those lines contain the Twitch secret or token.
+
+### Signals
+
+- a registered streamer is live but no announcement appears within about two minutes
+- an announcement stays after the stream ended
+
+### Inspect
+
+```bash
+docker compose --env-file .env.runtime -f compose.yaml logs --since 15m bot | grep -E "STREAMS|TWITCH"
+```
+
+| Log line | Meaning | Action |
+| --- | --- | --- |
+| `Stream notifications disabled: <KEY> is not set` | only one of `TWITCH_CLIENT_ID` / `TWITCH_CLIENT_SECRET` is set | set both or neither, redeploy |
+| `Stream notifications disabled (Twitch credentials not configured)` | no credentials | add them to `.env.runtime`, redeploy |
+| `Provider twitch check failed (credentials rejected)` | Twitch rejected the client ID/secret | regenerate the secret in the Twitch console, update `.env.runtime`, redeploy |
+| `Provider twitch check failed (http 5xx / timeout)` | Twitch unreachable or erroring | no action; announcements are never deleted on a failed check, and the next check retries |
+| `Could not post announcement ... forbidden` | bot lost View Channel / Send Messages / Embed Links in the channel | restore the permissions or run `/streams set-channel` again |
+| `Could not post announcement ... channel_missing` | the announcement channel was deleted | run `/streams set-channel` |
+| `Not allowed to delete announcement` | bot cannot delete its own message in that channel | restore the channel permissions; the state was cleared so future streams still announce |
+| `Posted announcement ... but could not persist it` | the message was posted but the state write failed | check disk space or database health; one duplicate may follow |
+
+### Recover
+
+A stale announcement can be deleted by hand. The bot treats a message deleted by a moderator as already gone and
+clears its state on the next offline check. Changing credentials means changing the container environment, so
+redeploy (`vm-deploy.sh <tag>`); permission fixes in Discord take effect on the next check without a restart.
+
+### Follow-Up
+
+If the failure was credentials or permissions, record which one so the next onboarding checklist covers it.
+

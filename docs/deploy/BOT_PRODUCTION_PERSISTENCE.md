@@ -46,6 +46,7 @@ The initial schema lives in:
 
 - `deploy/postgres/001_bot_config_schema.sql`
 - `deploy/postgres/002_interface_language_preferences.sql`
+- `deploy/postgres/003_stream_notifications.sql`
 
 It includes:
 
@@ -53,6 +54,13 @@ It includes:
 - `user_tts_settings`: durable per-user overrides inside a guild
 - `guild_interface_language_preferences`: durable per-server interface language default
 - `user_interface_language_preferences`: durable per-user interface language preference inside a guild
+- `stream_notification_settings`: per-server announcement channel for live-stream notifications
+- `stream_subscriptions`: registered streamers per server (keyed by guild, platform and the platform's
+  stable channel ID) plus the active announcement's message and channel IDs and the offline counter
+
+`003_stream_notifications.sql` is only needed when `CONFIG_STORAGE_BACKEND=postgres` and Twitch credentials are
+set. It is idempotent (`IF NOT EXISTS`), so it is safe to apply twice. With the JSON backend the same data lives in
+`<CONFIG_STORAGE_DIR>/stream_notifications/<guild_id>.json` and no SQL step exists.
 
 Current runtime behavior resolves voice settings in this order:
 

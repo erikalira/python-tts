@@ -15,3 +15,4 @@ configMapGenerator:
     files:
       - postgres-initdb/001_bot_config_schema.sql
       - postgres-initdb/002_interface_language_preferences.sql
+      - postgres-initdb/003_stream_notifications.sql

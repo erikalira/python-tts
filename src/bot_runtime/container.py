@@ -11,18 +11,25 @@ import discord
 from discord import app_commands
 
 from src.application.interface_language_preferences import InterfaceLanguagePreferenceRepository
+from src.application.stream_notifications import StreamNotificationRepository
 from src.application.tts_queue_orchestrator import TTSQueueOrchestrator
 from src.application.use_cases import (
+    AddStreamer,
     ConfigureInterfaceLanguageUseCase,
+    ConfigureStreamsChannel,
     ConfigureTTSUseCase,
     GetCurrentVoiceContextUseCase,
     JoinVoiceChannelUseCase,
     LeaveVoiceChannelUseCase,
+    ListStreamers,
+    PollStreamsOnce,
+    RemoveStreamer,
     SpeakTextUseCase,
 )
 from src.application.voice_channel_resolution import VoiceChannelResolutionService
 from src.bot_runtime.queue_worker import BotQueueWorker
 from src.bot_runtime.readiness import AudioQueueHealthPort, BotReadinessProbe, ConfigRepositoryHealthPort
+from src.bot_runtime.stream_poller import StreamPoller
 from src.core.interfaces import IAudioQueue
 from src.infrastructure.audio_queue import InMemoryAudioQueue, RedisAudioQueue
 from src.infrastructure.discord.voice_channel import DiscordVoiceChannelRepository
@@ -34,12 +41,19 @@ from src.infrastructure.persistence.interface_language_preferences import (
     PostgreSQLInterfaceLanguagePreferenceRepository,
 )
 from src.infrastructure.persistence.postgres_storage import PostgreSQLConfigStorage
+from src.infrastructure.persistence.stream_notifications import (
+    JSONStreamNotificationRepository,
+    PostgreSQLStreamNotificationRepository,
+)
 from src.infrastructure.rate_limiting import InMemoryRateLimiter
 from src.infrastructure.runtime_observability import InMemoryBotRuntimeTelemetry
 from src.infrastructure.tts.audio_cleanup import FileAudioCleanup
 from src.infrastructure.tts.engines import FishAudioSettings, RoutedTTSEngine
 from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
+from src.infrastructure.twitch import TwitchStreamStatusProvider
+from src.presentation.discord_command_handlers import StreamCommandUseCases
 from src.presentation.discord_commands import DiscordCommands
+from src.presentation.discord_stream_announcer import DiscordStreamAnnouncer
 from src.presentation.http_controllers import SpeakController, VoiceContextController
 
 from .settings import Config
@@ -54,6 +68,11 @@ except ImportError:  # pragma: no cover - unit tests still cover the fallback pa
 
 class Container:
     """Centralize dependency construction and wiring."""
+
+    # Present only when Twitch credentials are configured. Class-level defaults
+    # keep the "feature off" state valid for every code path that reads them.
+    stream_poller: StreamPoller | None = None
+    twitch_provider: TwitchStreamStatusProvider | None = None
 
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -144,6 +163,7 @@ class Container:
         )
         self.voice_context_controller = VoiceContextController(self.voice_context_use_case)
         self.voice_runtime_availability = DependencyVoiceRuntimeAvailability()
+        stream_use_cases = self._build_stream_notifications(config)
         self.discord_commands = DiscordCommands(
             tree=self.command_tree,
             speak_use_case=self.speak_use_case,
@@ -157,6 +177,7 @@ class Container:
             rate_limiter=self.rate_limiter,
             rate_limit_max_requests=config.rate_limit_max_requests,
             rate_limit_window_seconds=config.rate_limit_window_seconds,
+            stream_use_cases=stream_use_cases,
         )
 
         self._log_voice_runtime_status()
@@ -195,6 +216,43 @@ class Container:
 
         logger.info("[CONTAINER] Using JSON interface language preference storage at %s", config.config_storage_dir)
         return JSONInterfaceLanguagePreferenceRepository(storage_dir=config.config_storage_dir)
+
+    def _build_stream_notification_repository(self, config: Config) -> StreamNotificationRepository:
+        if config.config_storage_backend == "postgres":
+            logger.info("[CONTAINER] Using Postgres stream notification storage")
+            return PostgreSQLStreamNotificationRepository(database_url=config.database_url or "")
+
+        logger.info("[CONTAINER] Using JSON stream notification storage at %s", config.config_storage_dir)
+        return JSONStreamNotificationRepository(storage_dir=config.config_storage_dir)
+
+    def _build_stream_notifications(self, config: Config) -> StreamCommandUseCases | None:
+        """Wire stream notifications, or return None when Twitch credentials are not both set.
+
+        With no use cases the `/streams` commands still register and reply that the
+        feature is not configured; no poller exists and no platform call is made.
+        """
+        if not config.stream_notifications_enabled:
+            logger.info("[CONTAINER] Stream notifications disabled (Twitch credentials not configured)")
+            return None
+
+        repository = self._build_stream_notification_repository(config)
+        self.twitch_provider = TwitchStreamStatusProvider(
+            client_id=config.twitch_client_id or "",
+            client_secret=config.twitch_client_secret or "",
+        )
+        providers = {self.twitch_provider.platform: self.twitch_provider}
+        announcer = DiscordStreamAnnouncer(self.discord_client, self.interface_language_use_case)
+        self.stream_poller = StreamPoller(PollStreamsOnce(repository, providers, announcer))
+        return StreamCommandUseCases(
+            configure_channel=ConfigureStreamsChannel(repository),
+            add_streamer=AddStreamer(
+                repository,
+                providers,
+                max_subscriptions_per_guild=config.stream_max_subscriptions_per_guild,
+            ),
+            remove_streamer=RemoveStreamer(repository, providers, announcer),
+            list_streamers=ListStreamers(repository),
+        )
 
     def _build_audio_queue(self, config: Config) -> IAudioQueue:
         otel_runtime = getattr(self, "otel_runtime", None)
@@ -258,6 +316,7 @@ class Container:
                 logger.info("Guild connected: %s (ID: %s)", guild.name, guild.id)
             await self._sync_commands_once()
             await self._start_queue_worker_once()
+            await self._start_stream_poller_once()
 
         @self.discord_client.event
         async def on_resumed() -> None:
@@ -317,9 +376,20 @@ class Container:
             return
         await self.queue_worker.start()
 
+    async def _start_stream_poller_once(self) -> None:
+        """Start the stream poller on the first ready event; reconnects do not restart it."""
+        poller = self.stream_poller
+        if poller is None or poller.is_running():
+            return
+        await poller.start()
+
     async def shutdown(self) -> None:
         if self.queue_worker.is_running():
             await self.queue_worker.stop()
+        if self.stream_poller is not None:
+            await self.stream_poller.stop()
+        if self.twitch_provider is not None:
+            await self.twitch_provider.aclose()
         close_queue = getattr(self.audio_queue, "aclose", None)
         if callable(close_queue):
             close_result = close_queue()

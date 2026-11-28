@@ -10,6 +10,8 @@ and Grafana using the repository files.
 - `docker-compose.prod.yml`
 - `docker-compose.postgres.yml`
 - `deploy/postgres/001_bot_config_schema.sql`
+- `deploy/postgres/002_interface_language_preferences.sql`
+- `deploy/postgres/003_stream_notifications.sql`
 - `deploy/otel/collector-config.yaml`
 - `deploy/observability/tempo.yaml`
 - `deploy/observability/prometheus.yml`
@@ -301,9 +303,14 @@ ALTER USER CURRENT_DB_USER WITH PASSWORD 'NEW_PASSWORD';
 If you are using an external Postgres instead of the bundled container, apply:
 
 - `deploy/postgres/001_bot_config_schema.sql`
+- `deploy/postgres/002_interface_language_preferences.sql`
+- `deploy/postgres/003_stream_notifications.sql`
 
-Example:
+Apply them in filename order. Example:
 
 ```bash
-psql "$DATABASE_URL" -f deploy/postgres/001_bot_config_schema.sql
+for f in deploy/postgres/00*.sql; do psql "$DATABASE_URL" -f "$f"; done
 ```
+
+The bundled compose files mount all three into the container's initdb directory, but initdb runs only on an empty
+volume. An existing database must have `002` and `003` applied by hand before the image that uses them is deployed.

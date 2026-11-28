@@ -595,6 +595,24 @@ curl https://tts.example.com/health
 Confirm the Discord side by checking that the bot appears online in your server
 and responds to a command.
 
+## Live-stream notifications (optional)
+
+The `/streams` commands announce registered Twitch streamers in a Discord channel. The feature is off until the
+bot has Twitch application credentials; without them the bot starts normally and `/streams` replies that the
+feature is not configured.
+
+1. Create an application at <https://dev.twitch.tv/console/apps> and copy its Client ID and a Client Secret. These
+   are the bot's own app identity (client-credentials grant), not a user login.
+2. Add both to the local env file used for bootstrap, as `TWITCH_CLIENT_ID` and `TWITCH_CLIENT_SECRET`, and
+   re-run `vm-bootstrap-env.sh` (or edit `/opt/python-tts/.env.runtime` on the host, keeping mode `0600`). Set
+   both or neither: a lone value disables the feature and logs a configuration error.
+3. Deploy over SSH (`vm-deploy.sh <tag>`) so the container restarts with the new environment.
+4. In Discord, an admin with Manage Server runs `/streams set-channel`, then `/streams add streamer:<name>`.
+
+The VM uses the JSON backend: state is written under `configs/stream_notifications/<guild_id>.json` on the
+existing bind mount, so there is no schema step. Rollback with `vm-deploy.sh --rollback` leaves announcements
+already posted in their channels; delete them by hand.
+
 ## Reboot recovery
 
 The bot returns automatically after a reboot, a Docker restart, or a crash:

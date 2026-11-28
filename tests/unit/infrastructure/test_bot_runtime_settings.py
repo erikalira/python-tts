@@ -617,3 +617,67 @@ def test_config_accepts_a_padded_fish_voice_id_at_boot(tmp_path):
 
     assert is_valid is True, message
     assert config.tts_config.voice_id == "0123456789abcdef0123456789abcdef"
+
+
+def _stream_env(tmp_path, *lines: str):
+    env_file = tmp_path / ".env"
+    env_file.write_text("\n".join(["DISCORD_TOKEN=test-token", *lines]) + "\n", encoding="utf-8")
+    return env_file
+
+
+def test_stream_notifications_are_off_by_default(tmp_path):
+    config = Config(env_file=_stream_env(tmp_path))
+
+    assert config.twitch_client_id is None
+    assert config.twitch_client_secret is None
+    assert config.stream_notifications_enabled is False
+    assert config.stream_max_subscriptions_per_guild == 50
+    assert config.validate() == (True, "")
+
+
+def test_stream_notifications_enable_with_both_credentials_and_strip_them(tmp_path):
+    config = Config(
+        env_file=_stream_env(
+            tmp_path,
+            "TWITCH_CLIENT_ID=  my-id ",
+            "TWITCH_CLIENT_SECRET= my-secret ",
+            "STREAM_MAX_SUBSCRIPTIONS_PER_GUILD=12",
+        )
+    )
+
+    assert (config.twitch_client_id, config.twitch_client_secret) == ("my-id", "my-secret")
+    assert config.stream_notifications_enabled is True
+    assert config.stream_max_subscriptions_per_guild == 12
+    assert config.validate() == (True, "")
+
+
+@pytest.mark.parametrize(
+    ("lines", "missing"),
+    [
+        (["TWITCH_CLIENT_ID=only-id"], "TWITCH_CLIENT_SECRET"),
+        (["TWITCH_CLIENT_SECRET=only-secret"], "TWITCH_CLIENT_ID"),
+    ],
+)
+def test_a_partial_twitch_pair_disables_the_feature_without_failing_startup(tmp_path, caplog, lines, missing):
+    with caplog.at_level("ERROR"):
+        config = Config(env_file=_stream_env(tmp_path, *lines))
+
+    assert config.stream_notifications_enabled is False
+    assert config.validate() == (True, "")
+    assert missing in caplog.text
+    assert "only-secret" not in caplog.text
+
+
+def test_a_blank_twitch_pair_counts_as_unset_and_logs_nothing(tmp_path, caplog):
+    with caplog.at_level("ERROR"):
+        config = Config(env_file=_stream_env(tmp_path, "TWITCH_CLIENT_ID=", "TWITCH_CLIENT_SECRET=  "))
+
+    assert config.stream_notifications_enabled is False
+    assert "Stream notifications" not in caplog.text
+
+
+@pytest.mark.parametrize("raw", ["0", "-3", "many"])
+def test_invalid_stream_cap_falls_back_to_the_default(tmp_path, raw):
+    config = Config(env_file=_stream_env(tmp_path, f"STREAM_MAX_SUBSCRIPTIONS_PER_GUILD={raw}"))
+
+    assert config.stream_max_subscriptions_per_guild == 50
