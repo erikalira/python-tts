@@ -62,9 +62,16 @@ For the bundled compose file, the bot `DATABASE_URL` is built inside
 database container, so you do not need to set `DATABASE_URL` separately.
 
 The bundled compose file exposes the bot HTTP server on `0.0.0.0`, so
-`BOT_SPEAK_TOKEN` is required. Generate a long random value, store it only in
-your real env file or secret store, and configure the Desktop App with the same
-token when it calls `POST /speak`.
+`BOT_SPEAK_TOKEN` is required — even if you reuse a local `.env` built from
+`.env.example`, where it is left empty. Generate a long random value:
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Store it only in your real env file or secret store, and configure the Desktop
+App with the same token when it calls `POST /speak`. Without it the bot exits
+at startup; see [Troubleshooting](#troubleshooting).
 
 For the bundled Redis service, use `REDIS_HOST=redis`. Inside Docker, the bot
 must connect to the Redis service name, not `127.0.0.1`.
@@ -226,6 +233,41 @@ docker compose -f docker-compose.prod.yml down -v
   or on-call schedules when the deployment has more than one operator.
 - The current pinned image tags are intentionally conservative and should be
   reviewed as part of dependency maintenance.
+
+## Troubleshooting
+
+### `BOT_SPEAK_TOKEN must be set when DISCORD_BOT_HOST is not loopback`
+
+`docker compose ... logs -f bot` repeats this line and the container keeps
+restarting. The compose file sets `DISCORD_BOT_HOST=0.0.0.0` (required for the
+published port to work), and the bot refuses to expose `POST /speak` on a
+non-loopback address without a token.
+
+Fix:
+
+1. Generate a token with the command in [Prepare environment](#1-prepare-environment)
+   and set `BOT_SPEAK_TOKEN=<value>` in the env file you pass to compose
+   (no spaces around `=`, no inline `# comment`).
+2. Make sure your shell does not export an empty `BOT_SPEAK_TOKEN` — a shell
+   variable overrides the env file. `unset BOT_SPEAK_TOKEN` if needed.
+3. Recreate the bot: `docker compose --env-file .env -f docker-compose.prod.yml up -d --force-recreate bot`.
+4. Use the same value in the Desktop App configuration.
+
+Do not switch `DISCORD_BOT_HOST` to `127.0.0.1` to avoid the token: the bot
+starts, but the published port `10000` stops answering from outside the
+container.
+
+To confirm what compose actually passes, without printing the secret:
+
+```bash
+docker compose -f docker-compose.prod.yml config | grep -c 'BOT_SPEAK_TOKEN: ""'
+```
+
+`1` means the value is still empty.
+
+The bot does not read the `.env` file inside the container: `.dockerignore`
+excludes every `.env*` from the image, so only the `environment:` block in
+`docker-compose.prod.yml` reaches the process.
 
 ## Credential change note
 

@@ -83,7 +83,9 @@ Recommended minimum values:
 DISCORD_TOKEN=YOUR_DISCORD_BOT_TOKEN
 DISCORD_BOT_URL=http://localhost:10000
 DISCORD_BOT_PORT=10000
-# Optional locally; set it in both bot and Desktop App environments when used.
+# Optional only while the bot runs from .venv on 127.0.0.1. Required as soon as
+# this same .env drives docker-compose.prod.yml (see the Docker stack below).
+# Set it in both bot and Desktop App environments when used.
 BOT_SPEAK_TOKEN=
 BOT_HTTP_MAX_BODY_BYTES=4096
 ```
