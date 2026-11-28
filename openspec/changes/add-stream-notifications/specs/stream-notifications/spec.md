@@ -29,9 +29,9 @@ member of the server.
 
 ### Requirement: Announcement channel is configured per server
 The bot SHALL store one announcement channel per server, set through
-`/streams set-channel`. When the server has a text channel named `streams`, the
-command SHALL suggest it. The bot SHALL reject a channel where it cannot send,
-view and delete its own messages.
+`/streams set-channel`. When the admin omits the channel, the bot SHALL use the
+text channel named `streams`, or ask the admin to pick one when none exists. The
+bot SHALL reject a channel where it cannot send, view and delete its own messages.
 
 #### Scenario: Admin sets the channel
 - **WHEN** an admin runs `/streams set-channel channel:#streams` and the bot can post there
@@ -42,9 +42,13 @@ view and delete its own messages.
 - **THEN** the bot rejects it, naming the missing permission
 - **AND** the previously configured channel, if any, is kept
 
-#### Scenario: Suggested default
-- **WHEN** an admin opens `/streams set-channel` in a server with a text channel named `streams`
-- **THEN** that channel is offered as a suggestion
+#### Scenario: Default channel used when omitted
+- **WHEN** an admin runs `/streams set-channel` without a channel in a server with a text channel named `streams`
+- **THEN** that channel is stored for the server
+
+#### Scenario: No default channel available
+- **WHEN** an admin runs `/streams set-channel` without a channel and no text channel named `streams` exists
+- **THEN** the bot asks the admin to choose a channel and stores nothing
 
 ### Requirement: No announcements without a configured channel
 The bot SHALL NOT post announcements for a server that has no announcement
@@ -95,12 +99,22 @@ SHALL NOT exceed the configured maximum number of registrations (default 50).
 - **THEN** the bot replies that the limit was reached and stores nothing
 
 ### Requirement: Unregistering removes the active announcement
-`/streams remove` SHALL delete the registration and, when the streamer is
-currently announced in that server, delete the announcement message.
+`/streams remove` SHALL offer the server's registered streamers as choices and
+remove the chosen registration by its stored identity, without needing the
+platform to resolve it. When the streamer is currently announced in that server,
+it SHALL also delete the announcement message.
 
 #### Scenario: Remove a streamer who is live
 - **WHEN** an admin removes `ilra` while its announcement is posted
 - **THEN** the announcement is deleted and the registration no longer exists
+
+#### Scenario: Remove a channel that no longer exists on the platform
+- **WHEN** a registered Twitch channel was banned or deleted and an admin picks it in `/streams remove`
+- **THEN** the registration is removed
+
+#### Scenario: Remove a renamed streamer
+- **WHEN** a registered streamer renamed their channel and an admin picks it in `/streams remove`
+- **THEN** the registration is removed
 
 #### Scenario: Remove an unknown streamer
 - **WHEN** an admin removes a streamer that is not registered in that server

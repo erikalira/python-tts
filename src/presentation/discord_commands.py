@@ -179,7 +179,8 @@ class DiscordCommands:
             await self._streams_handler.handle_add(interaction, streamer, self._resolve_locale(interaction))
 
         @streams.command(name="remove", description=command_text("cmd.streams.remove.description"))
-        @app_commands.describe(streamer=command_text("cmd.streams.streamer"))
+        @app_commands.describe(streamer=command_text("cmd.streams.remove_streamer"))
+        @app_commands.autocomplete(streamer=self._streams_handler.autocomplete_registrations)
         async def streams_remove(interaction: discord.Interaction, streamer: str) -> None:
             await self._streams_handler.handle_remove(interaction, streamer, self._resolve_locale(interaction))
 

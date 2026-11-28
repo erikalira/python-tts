@@ -93,8 +93,11 @@ Management (`/streams set-channel | add | remove | list`):
 2. `ConfigureStreamsChannel`, `AddStreamer`, `RemoveStreamer` and `ListStreamers` in
    `src/application/stream_notifications.py` run against the `StreamNotificationRepository` and
    `StreamStatusProvider` contracts
-3. `AddStreamer` and `RemoveStreamer` resolve the input through the platform provider to the platform's
-   stable channel ID; `RemoveStreamer` also deletes the active announcement through `StreamAnnouncer`
+3. `AddStreamer` resolves the input through the platform provider to the platform's stable channel ID.
+   `/streams remove` offers this server's registrations as autocomplete choices (value
+   `platform:platform_channel_id`); `RemoveStreamer` removes by that stored identity without calling the provider,
+   so banned, deleted or renamed channels can still be removed, and deletes the active announcement through
+   `StreamAnnouncer`
 
 Poll cycle (`StreamPoller` in `src/bot_runtime/`, started from `on_ready`, stopped in `Container.shutdown()`):
 

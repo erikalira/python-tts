@@ -290,7 +290,7 @@ async def test_remove_live_streamer_deletes_the_announcement_from_its_channel(re
         1, "twitch", "111", "stale_name", 9, live_message_id=77, live_channel_id=500
     )
 
-    result = await RemoveStreamer(repo, {"twitch": provider}, announcer).execute(1, "ilra")
+    result = await RemoveStreamer(repo, announcer).execute(1, "twitch", "111")
 
     assert result.status is RemoveStreamerStatus.REMOVED
     assert result.announcement_deleted is True
@@ -298,20 +298,34 @@ async def test_remove_live_streamer_deletes_the_announcement_from_its_channel(re
     assert repo.subs == {}
 
 
-async def test_remove_resolves_by_channel_id_not_by_stored_display_name(repo, provider, announcer):
-    # The stored name is stale after an offline rename; the login resolves to the same ID.
+async def test_remove_renamed_streamer_by_stored_identity(repo, announcer):
+    # The stored name is stale after an offline rename; the identity still matches.
     repo.subs[(1, "twitch", "111")] = StreamSubscription(1, "twitch", "111", "old_name", 9)
 
-    result = await RemoveStreamer(repo, {"twitch": provider}, announcer).execute(1, "https://twitch.tv/ilra")
+    result = await RemoveStreamer(repo, announcer).execute(1, "twitch", "111")
 
     assert result.status is RemoveStreamerStatus.REMOVED
+    assert result.ref.display_name == "old_name"
     assert announcer.deletes == []
 
 
-async def test_remove_unregistered_streamer(repo, provider, announcer):
-    result = await RemoveStreamer(repo, {"twitch": provider}, announcer).execute(1, "ilra")
+async def test_remove_channel_that_no_longer_exists_on_the_platform(repo, announcer):
+    # No provider is involved at all: a banned or deleted channel cannot be resolved, yet is removable.
+    repo.subs[(1, "twitch", "999")] = StreamSubscription(1, "twitch", "999", "banned_user", 9)
+
+    result = await RemoveStreamer(repo, announcer).execute(1, "twitch", "999")
+
+    assert result.status is RemoveStreamerStatus.REMOVED
+    assert repo.subs == {}
+
+
+async def test_remove_unregistered_streamer(repo, announcer):
+    repo.subs[(2, "twitch", "111")] = StreamSubscription(2, "twitch", "111", "ilra", 9)  # another server's
+
+    result = await RemoveStreamer(repo, announcer).execute(1, "twitch", "111")
 
     assert result.status is RemoveStreamerStatus.NOT_REGISTERED
+    assert (2, "twitch", "111") in repo.subs
 
 
 async def test_remove_keeps_the_removal_when_announcement_delete_fails(repo, provider, announcer):
@@ -320,32 +334,11 @@ async def test_remove_keeps_the_removal_when_announcement_delete_fails(repo, pro
         1, "twitch", "111", "ilra", 9, live_message_id=77, live_channel_id=500
     )
 
-    result = await RemoveStreamer(repo, {"twitch": provider}, announcer).execute(1, "ilra")
+    result = await RemoveStreamer(repo, announcer).execute(1, "twitch", "111")
 
     assert result.status is RemoveStreamerStatus.REMOVED
     assert result.announcement_deleted is False
     assert repo.subs == {}
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("https://kick.com/x", RemoveStreamerStatus.UNSUPPORTED_PLATFORM),
-        ("two words", RemoveStreamerStatus.INVALID_INPUT),
-    ],
-)
-async def test_remove_rejects_unsupported_and_invalid_input(repo, provider, announcer, raw, expected):
-    result = await RemoveStreamer(repo, {"twitch": provider}, announcer).execute(1, raw)
-
-    assert result.status is expected
-
-
-async def test_remove_when_provider_unavailable(repo, provider, announcer):
-    provider.lookup_override = ChannelLookup.unavailable()
-
-    result = await RemoveStreamer(repo, {"twitch": provider}, announcer).execute(1, "ilra")
-
-    assert result.status is RemoveStreamerStatus.UNAVAILABLE
 
 
 async def test_list_shows_channel_registrations_and_live_state(repo):
