@@ -126,4 +126,5 @@ jobs:
           set -euo pipefail
           docker run --rm -v "${PWD}:/mnt" -w /mnt koalaman/shellcheck:stable \
             scripts/deploy/vm-deploy.sh \
-            scripts/deploy/vm-bootstrap-env.sh
+            scripts/deploy/vm-bootstrap-env.sh \
+            scripts/deploy/deploy-gcp.sh

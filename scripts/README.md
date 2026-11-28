@@ -42,6 +42,10 @@ ssh ubuntu@<PUBLIC_IP> '/opt/python-tts/scripts/vm-deploy.sh --rollback'
 - `deploy/vm-bootstrap-env.sh`: uploads the runtime env file with mode 0600,
   plus the compose file, Caddyfile, and deploy script. Refuses placeholder
   secrets. Never disables SSH host key verification.
+- `deploy/deploy-gcp.sh`: runs on your machine. Optionally waits for the
+  tag's Release workflow (`--wait`), resolves the GCP instance's current IP
+  through `gcloud`, runs `vm-deploy.sh` over SSH with the host key pinned to
+  the instance name, and prints `/health`. Also takes `--rollback`.
 - `deploy/vm-deploy.sh`: validates the tag, verifies the GHCR manifest has a
   `linux/arm64` entry, pulls, records the previous version, restarts, and waits
   for `/health` and `/ready`.
