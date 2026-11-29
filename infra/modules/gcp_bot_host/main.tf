@@ -169,6 +169,11 @@ resource "google_compute_instance" "bot" {
     # attributes; `gcloud compute ssh --strict-host-key-checking=yes` reads them
     # and pins them on the first connection instead of trusting it blindly.
     enable-guest-attributes = "TRUE"
+
+    # The OpenTofu ssh-keys entry above is the only accepted key. If gcloud
+    # pushes a key on a user/key mismatch it lands on the instance, visible and
+    # reverted by the next apply, instead of project-wide.
+    block-project-ssh-keys = "TRUE"
   }
 
   # e2-micro is a shared-core shape; the bot tolerates a brief migration pause
