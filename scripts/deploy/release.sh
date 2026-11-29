@@ -57,14 +57,17 @@ Options:
 The tag must equal "v" + __version__ in src/__version__.py; bump and commit
 the version on main first. Every workflow run triggered by the push of that
 commit must have completed with success, skipped or neutral; otherwise nothing
-is tagged. Rollback: deploy-gcp.sh --rollback
+is tagged. The "Deploy Discord Bot to Windows Server" run is ignored (it is a
+deploy, not a gate). Rollback: deploy-gcp.sh --rollback
 USAGE
 }
 
 # Requires every push-triggered workflow run on <sha> to be finished and
 # successful before tagging. It does not wait: a run still in progress fails
 # with a "retry when done" message. The tag does not exist yet, so the Release
-# workflow of this release cannot be among the runs counted.
+# workflow of this release cannot be among the runs counted. The one workflow
+# named in NON_GATING_WORKFLOW is ignored; everything else stays fail-closed.
+NON_GATING_WORKFLOW="Deploy Discord Bot to Windows Server"
 check_ci_green() {
   local sha="$1" runs lines
 
@@ -77,8 +80,11 @@ check_ci_green() {
   [ -n "${runs}" ] \
     || fail "No CI runs found for ${sha}. Push it to ${REMOTE}/${BRANCH} and wait for CI before releasing."
 
-  local running="" failed="" name status conclusion url
+  local running="" failed="" gated=0 name status conclusion url
   while IFS=$'\t' read -r name status conclusion url; do
+    # A deploy on a self-hosted runner, not a gate: a queued run must not block.
+    [ "${name}" != "${NON_GATING_WORKFLOW}" ] || continue
+    gated=$((gated + 1))
     if [ "${status}" != "completed" ]; then
       running+="  - ${name}: ${status} (${url})"$'\n'
       continue
@@ -89,7 +95,9 @@ check_ci_green() {
     esac
   done <<<"${runs}"
 
-  lines="$(printf '%s\n' "${runs}" | wc -l | tr -d '[:space:]')"
+  lines="${gated}"
+  [ "${gated}" -gt 0 ] \
+    || fail "No gating CI runs found for ${sha} (only '${NON_GATING_WORKFLOW}', which is ignored)."
   if [ -n "${failed}" ]; then
     printf '[release] CI did not pass on %s:\n%s' "${sha}" "${failed}" >&2
     [ -z "${running}" ] || printf '[release] Still running:\n%s' "${running}" >&2

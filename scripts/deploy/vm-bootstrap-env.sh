@@ -263,7 +263,7 @@ put() {
 log "Checking connectivity to ${target_label}..."
 if ! remote true </dev/null; then
   if [ "${USE_IAP}" = true ]; then
-    fail "Cannot reach ${GCP_INSTANCE} through IAP. Check 'gcloud auth login', the IAP-tunnel IAM role (roles/iap.tunnelResourceAccessor) and the python-tts-allow-ssh firewall rule (35.235.240.0/20)."
+    fail "Cannot reach ${GCP_INSTANCE} through IAP. Check 'gcloud auth login', the IAP-tunnel IAM role (roles/iap.tunnelResourceAccessor) and the python-tts-allow-ssh firewall rule (35.235.240.0/20), or the host key is not pinned yet (strict host key checking): see Access -> guest attributes in docs/deploy/SMALL_CLOUD_VM_DEPLOY.md."
   fi
   fail "Cannot reach ${SSH_HOST} over SSH. For the GCP host use --iap (its firewall only admits IAP); for a direct host check the address allowlist and known_hosts. Check 'gcloud auth login' and the IAP-tunnel IAM role if this is GCP."
 fi

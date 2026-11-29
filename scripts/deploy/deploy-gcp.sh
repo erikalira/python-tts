@@ -171,6 +171,9 @@ main() {
   # not after the workflow finishes.
   require gcloud "install the Google Cloud CLI and run 'gcloud auth login'."
   [ -n "${GCP_PROJECT}" ] && project_args=(--project "${GCP_PROJECT}")
+  # DEPLOY_USER prefixes the gcloud target: a leading '-' would be read as a flag.
+  (LC_ALL=C && [[ "${DEPLOY_USER}" =~ ^[A-Za-z_][A-Za-z0-9._-]*$ ]]) \
+    || fail "DEPLOY_USER '${DEPLOY_USER}' is not a plain account name (letters, digits, '.', '_', '-')."
   check_ssh_key
 
   if [ "${wait_release}" = true ]; then
@@ -191,7 +194,7 @@ main() {
 
   # ssh reports connection failures as 255; gcloud passes that through.
   if [ "${rc}" -eq 255 ]; then
-    fail "SSH through IAP to ${GCP_INSTANCE} failed. Check 'gcloud auth login', the IAP-tunnel IAM role and the python-tts-allow-ssh firewall rule (35.235.240.0/20)." 3
+    fail "SSH through IAP to ${GCP_INSTANCE} failed. Check 'gcloud auth login', the IAP-tunnel IAM role and the python-tts-allow-ssh firewall rule (35.235.240.0/20), or the host key is not pinned yet (strict host key checking): see Access -> guest attributes in docs/deploy/SMALL_CLOUD_VM_DEPLOY.md." 3
   fi
   [ "${rc}" -eq 0 ] || fail "vm-deploy.sh (or gcloud) exited with ${rc}. Roll back with: $0 --rollback" 2
 
