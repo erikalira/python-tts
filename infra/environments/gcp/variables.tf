@@ -57,7 +57,7 @@ variable "ssh_public_key" {
 }
 
 variable "ssh_allowed_cidrs" {
-  description = "Source CIDR blocks allowed to reach SSH. Required, and must not be 0.0.0.0/0."
+  description = "Source CIDR blocks allowed to reach SSH. Production SSH goes only through Identity-Aware Proxy, so set this to Google's IAP range [\"35.235.240.0/20\"]; personal or runner addresses are not supported (ADR 0009). Required; the gcp_bot_host module rejects an empty list and 0.0.0.0/0."
   type        = list(string)
 }
 
