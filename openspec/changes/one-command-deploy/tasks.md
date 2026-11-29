@@ -26,10 +26,12 @@
 - [x] 4.3 `release.sh` tags the verified `origin/main` SHA explicitly
 - [x] 4.4 `infra/environments/gcp/outputs.tf` `ssh_command` in IAP form; "Known gap" removed from the guide
 
-## 5. Follow-ups from Gard's review (not in this change)
+## 5. Follow-ups from Gard's review
+
+Pulled into this change (maintainer decision, 2026-11-28): 5.2 uses `--ssh-key-file` with the OpenTofu-managed key instead of gcloud's generated one; 5.3 requires every push-triggered run on the SHA to be green.
 
 - [ ] 5.1 Host keys: enable `enable-guest-attributes` on the instance so gcloud pins the key from the first connection, and consider `--strict-host-key-checking=yes`
 - [ ] 5.2 `--quiet` generates `~/.ssh/google_compute_engine` without a passphrase: generate the key beforehand, with a passphrase
 - [ ] 5.3 `release.sh`: check that CI is green on the commit before tagging
-- [ ] 5.4 `variables.tf`: `ssh_allowed_cidrs` description mentions IAP; check whether a `validation` block rejects `0.0.0.0/0`
+- [x] 5.4 `variables.tf`: `ssh_allowed_cidrs` description mentions IAP; check whether a `validation` block rejects `0.0.0.0/0` (the `gcp_bot_host` module already rejects it and an empty list; no duplicate in the environment)
 - [ ] 5.5 `vm-bootstrap-env.sh`: swap the `--app-dir` denylist for an allowlist of prefixes (`/opt/<name>`, `/srv/<name>`, `/home/<user>/<name>`); today two-level system paths such as `/usr/bin` or `/etc/ssh` still get through (P3, operator-only)
