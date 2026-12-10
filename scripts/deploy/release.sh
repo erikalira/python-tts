@@ -179,7 +179,7 @@ main() {
     usage >&2
     exit 1
   }
-  printf '%s' "${tag}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
+  grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "${tag}" \
     || fail "Invalid release tag '${tag}'. Expected a semantic tag such as v1.4.1."
 
   preflight "${tag}"

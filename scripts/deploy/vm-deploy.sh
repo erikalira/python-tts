@@ -159,7 +159,7 @@ main() {
 
   # Immutable tags only. "latest" moves under a running deployment and makes
   # the deployed state unknowable.
-  if ! printf '%s' "${requested_version}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+  if ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "${requested_version}"; then
     fail "Invalid release tag '${requested_version}'. Expected a semantic tag such as v1.2.3."
   fi
 
