@@ -2,12 +2,12 @@
 
 import pytest
 
-from src.application.dto import AudioQueueStatusDTO
+from src.application.dto import AudioQueueStatusDTO, SpeakTextInputDTO
 from src.application.tts_queue_orchestrator import TTSQueueOrchestrator
 from src.application.tts_voice_catalog import TTSVoiceOption
 from src.application.use_cases import SpeakTextUseCase
 from src.application.voice_channel_resolution import VoiceChannelResolutionService
-from src.core.entities import AudioFile, AudioQueueItem, TTSConfig, TTSRequest
+from src.core.entities import AudioFile, AudioQueueItem, TTSConfig
 from src.core.interfaces import (
     IAudioFileCleanup,
     IAudioQueue,
@@ -122,6 +122,9 @@ class MockConfigRepository(IConfigRepository):
             rate=self.default_config.rate,
         )
 
+    async def get_config_async(self, guild_id: int | None = None, user_id: int | None = None) -> TTSConfig:
+        return self.get_config(guild_id, user_id=user_id)
+
     async def load_config_async(self, guild_id: int | None = None, user_id: int | None = None) -> TTSConfig:
         """Load config through the async repository contract."""
         return self.get_config(guild_id, user_id=user_id)
@@ -151,7 +154,7 @@ class MockConfigRepository(IConfigRepository):
         self.configs.pop(guild_id, None)
         return True
 
-    def get_effective_scope(self, guild_id: int | None = None, user_id: int | None = None) -> str:
+    async def get_effective_scope_async(self, guild_id: int | None = None, user_id: int | None = None) -> str:
         if guild_id and user_id and (guild_id, user_id) in self.user_configs:
             return "user"
         if guild_id and guild_id in self.configs:
@@ -378,6 +381,7 @@ def build_speak_use_case(mock_audio_cleanup):
             audio_queue=mock_audio_queue,
             voice_channel_resolution=voice_channel_resolution,
             queue_orchestrator=queue_orchestrator,
+            config_repository=mock_config_repository,
             max_text_length=max_text_length,
             queue_runtime_is_active=queue_runtime_is_active or (lambda: True),
         )
@@ -388,7 +392,7 @@ def build_speak_use_case(mock_audio_cleanup):
 @pytest.fixture
 def sample_tts_request():
     """Fixture for sample TTS request."""
-    return TTSRequest(text="Hello world", channel_id=123456, guild_id=789012, member_id=345678)
+    return SpeakTextInputDTO(text="Hello world", channel_id=123456, guild_id=789012, member_id=345678)
 
 
 @pytest.fixture

@@ -29,6 +29,15 @@ class FakeRedis:
             return True
         return False
 
+    async def expire(self, key: str, seconds: int) -> bool:
+        if self._is_expired(key) or key not in self._strings:
+            return False
+        self._expirations[key] = time.time() + seconds
+        return True
+
+    async def aclose(self) -> None:
+        return None
+
     async def llen(self, key: str) -> int:
         self._is_expired(key)
         return len(self._lists.get(key, []))

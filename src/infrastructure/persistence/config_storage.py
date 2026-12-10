@@ -1,11 +1,14 @@
 """Configuration storage with per-guild isolation and persistence."""
 
+import asyncio
 import json
 import logging
 import stat
 from abc import ABC, abstractmethod
+from collections import defaultdict
+from collections.abc import Coroutine
 from pathlib import Path
-from typing import Any, cast
+from typing import Any
 
 from src.core.entities import TTSConfig, clamp_speech_rate
 from src.core.interfaces import IConfigRepository
@@ -21,8 +24,8 @@ class IConfigStorage(ABC):
     """Abstract interface for configuration persistence."""
 
     @abstractmethod
-    async def load(self, guild_id: int, user_id: int | None = None) -> TTSConfig | None:
-        """Load configuration for a guild or guild/user scope.
+    def load_sync(self, guild_id: int, user_id: int | None = None) -> TTSConfig | None:
+        """Load configuration for a guild or guild/user scope, blocking the caller.
 
         Args:
             guild_id: Guild identifier
@@ -30,6 +33,13 @@ class IConfigStorage(ABC):
         Returns:
             TTSConfig if found, None otherwise
         """
+
+    async def load(self, guild_id: int, user_id: int | None = None) -> TTSConfig | None:
+        """Load configuration without blocking the event loop."""
+        return await asyncio.to_thread(self.load_sync, guild_id, user_id=user_id)
+
+    async def ping(self) -> None:
+        """Raise when the backend cannot be reached. Local backends have nothing to reach."""
 
     @abstractmethod
     async def save(self, guild_id: int, config: TTSConfig, user_id: int | None = None) -> bool:
@@ -124,17 +134,6 @@ class JSONConfigStorage(IConfigStorage):
             logger.error(f"[CONFIG_STORAGE] Failed to load config for guild {guild_id}: {e}")
             return None
 
-    async def load(self, guild_id: int, user_id: int | None = None) -> TTSConfig | None:
-        """Load configuration for a guild from JSON file.
-
-        Args:
-            guild_id: Guild identifier
-
-        Returns:
-            TTSConfig if found and valid, None otherwise
-        """
-        return self.load_sync(guild_id, user_id=user_id)
-
     async def save(self, guild_id: int, config: TTSConfig, user_id: int | None = None) -> bool:
         """Save configuration for a guild to JSON file.
 
@@ -145,6 +144,9 @@ class JSONConfigStorage(IConfigStorage):
         Returns:
             True if saved successfully
         """
+        return await asyncio.to_thread(self._save_sync, guild_id, config, user_id)
+
+    def _save_sync(self, guild_id: int, config: TTSConfig, user_id: int | None) -> bool:
         config_path = self._get_config_path(guild_id, user_id=user_id)
 
         try:
@@ -176,6 +178,9 @@ class JSONConfigStorage(IConfigStorage):
         Returns:
             True if deleted successfully
         """
+        return await asyncio.to_thread(self._delete_sync, guild_id, user_id)
+
+    def _delete_sync(self, guild_id: int, user_id: int | None) -> bool:
         config_path = self._get_config_path(guild_id, user_id=user_id)
 
         try:
@@ -215,6 +220,12 @@ class GuildConfigRepository(IConfigRepository):
         # In-memory cache for fast access
         self._cache: dict[int, TTSConfig] = {}
         self._user_cache: dict[tuple[int, int], TTSConfig] = {}
+        # Held around storage access and the cache update that follows it, so
+        # writes apply in call order and a slow read cannot cache a stale value.
+        # Storage I/O runs in worker threads; the caches are only touched here,
+        # on the event loop.
+        self._guild_locks: defaultdict[int, asyncio.Lock] = defaultdict(asyncio.Lock)
+        self._pending_writes: set[asyncio.Task[bool]] = set()
         logger.info("[CONFIG_REPO] Initialized per-guild configuration repository")
 
     def _clone_config(self, config: TTSConfig) -> TTSConfig:
@@ -230,7 +241,8 @@ class GuildConfigRepository(IConfigRepository):
         """Get resolved TTS configuration for a guild/user scope.
 
         Returns cached config if available, otherwise loads from storage
-        or returns default.
+        or returns default. A cache miss blocks the caller; code running on the
+        event loop uses ``get_config_async``.
 
         Args:
             guild_id: Guild identifier or None for the default config
@@ -252,21 +264,49 @@ class GuildConfigRepository(IConfigRepository):
             return self._clone_config(self._cache[guild_id])
 
         logger.debug(f"[CONFIG_REPO] Cache miss for guild {guild_id}, loading from storage")
-        load_sync: Any = getattr(self._storage, "load_sync", None)
-        if callable(load_sync):
-            if user_id is not None:
-                user_config = cast(TTSConfig | None, load_sync(guild_id, user_id=user_id))
-                if user_config:
-                    self._user_cache[(guild_id, user_id)] = self._clone_config(user_config)
-                    return self._clone_config(self._user_cache[(guild_id, user_id)])
-                if guild_id in self._cache:
-                    return self._clone_config(self._cache[guild_id])
-            config = cast(TTSConfig | None, load_sync(guild_id))
-            if config:
-                self._cache[guild_id] = self._clone_config(config)
+        if user_id is not None:
+            user_config = self._storage.load_sync(guild_id, user_id=user_id)
+            if user_config:
+                self._user_cache[(guild_id, user_id)] = self._clone_config(user_config)
+                return self._clone_config(user_config)
+            if guild_id in self._cache:
                 return self._clone_config(self._cache[guild_id])
+        config = self._storage.load_sync(guild_id)
+        if config:
+            self._cache[guild_id] = self._clone_config(config)
+            return self._clone_config(config)
 
         return self._get_default_config()
+
+    async def get_config_async(self, guild_id: int | None = None, user_id: int | None = None) -> TTSConfig:
+        """Same resolution as ``get_config``, with storage reads off the event loop."""
+        if guild_id is None:
+            return self._get_default_config()
+
+        lock = self._guild_locks[guild_id]
+        # While the lock is held a write may be in flight, so wait for it instead
+        # of answering from the cache it is about to replace.
+        if not lock.locked():
+            cached = self._cache.get(guild_id) if user_id is None else self._user_cache.get((guild_id, user_id))
+            if cached is not None:
+                return self._clone_config(cached)
+
+        async with lock:
+            if user_id is not None:
+                user_config = self._user_cache.get((guild_id, user_id))
+                if user_config is None:
+                    user_config = await self._storage.load(guild_id, user_id=user_id)
+                    if user_config:
+                        self._user_cache[(guild_id, user_id)] = self._clone_config(user_config)
+                if user_config:
+                    return self._clone_config(user_config)
+
+            config = self._cache.get(guild_id)
+            if config is None:
+                config = await self._storage.load(guild_id)
+                if config:
+                    self._cache[guild_id] = self._clone_config(config)
+            return self._clone_config(config) if config else self._get_default_config()
 
     async def load_config_async(self, guild_id: int | None = None, user_id: int | None = None) -> TTSConfig:
         """Load configuration asynchronously through the repository contract."""
@@ -288,6 +328,10 @@ class GuildConfigRepository(IConfigRepository):
         if guild_id is None:
             return self._get_default_config()
 
+        async with self._guild_locks[guild_id]:
+            return await self._refresh_from_storage(guild_id, user_id)
+
+    async def _refresh_from_storage(self, guild_id: int, user_id: int | None) -> TTSConfig:
         try:
             if user_id is not None:
                 user_config = await self._storage.load(guild_id, user_id=user_id)
@@ -350,6 +394,24 @@ class GuildConfigRepository(IConfigRepository):
             logger.warning("[CONFIG_REPO] Cannot save config for guild_id=None")
             return False
 
+        return await self._run_to_completion(self._persist(guild_id, self._clone_config(config), user_id))
+
+    async def _run_to_completion(self, write: Coroutine[Any, Any, bool]) -> bool:
+        """Finish a write even if the caller is cancelled.
+
+        A storage thread cannot be interrupted, so cancelling here would release
+        the guild lock while it still writes and would skip the cache update.
+        """
+        task = asyncio.create_task(write)
+        self._pending_writes.add(task)
+        task.add_done_callback(self._pending_writes.discard)
+        return await asyncio.shield(task)
+
+    async def _persist(self, guild_id: int, config: TTSConfig, user_id: int | None) -> bool:
+        async with self._guild_locks[guild_id]:
+            return await self._persist_locked(guild_id, config, user_id)
+
+    async def _persist_locked(self, guild_id: int, config: TTSConfig, user_id: int | None) -> bool:
         try:
             success = await self._storage.save(guild_id, config, user_id=user_id)
 
@@ -381,6 +443,13 @@ class GuildConfigRepository(IConfigRepository):
         Returns:
             True if deleted successfully
         """
+        return await self._run_to_completion(self._remove(guild_id, user_id))
+
+    async def _remove(self, guild_id: int, user_id: int | None) -> bool:
+        async with self._guild_locks[guild_id]:
+            return await self._remove_locked(guild_id, user_id)
+
+    async def _remove_locked(self, guild_id: int, user_id: int | None) -> bool:
         try:
             success = await self._storage.delete(guild_id, user_id=user_id)
 
@@ -406,25 +475,17 @@ class GuildConfigRepository(IConfigRepository):
         for key in [key for key in self._user_cache if key[0] == guild_id]:
             self._user_cache.pop(key, None)
 
-    def get_effective_scope(self, guild_id: int | None = None, user_id: int | None = None) -> str:
+    async def get_effective_scope_async(self, guild_id: int | None = None, user_id: int | None = None) -> str:
         if guild_id is None:
             return "default"
 
-        if user_id is not None:
-            cache_key = (guild_id, user_id)
-            if cache_key in self._user_cache:
+        async with self._guild_locks[guild_id]:
+            if user_id is not None and (
+                (guild_id, user_id) in self._user_cache or await self._storage.load(guild_id, user_id=user_id)
+            ):
                 return "user"
-            load_sync: Any = getattr(self._storage, "load_sync", None)
-            if callable(load_sync) and load_sync(guild_id, user_id=user_id):
-                return "user"
-
-        if guild_id in self._cache:
-            return "guild"
-
-        load_sync = getattr(self._storage, "load_sync", None)
-        if callable(load_sync) and load_sync(guild_id):
-            return "guild"
-
+            if guild_id in self._cache or await self._storage.load(guild_id):
+                return "guild"
         return "default"
 
     def _get_default_config(self) -> TTSConfig:

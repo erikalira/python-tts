@@ -11,6 +11,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any, TypeVar, cast
 
 from src.application.dto import AudioQueueItemStatusDTO, AudioQueueStatusDTO
+from src.application.runtime_telemetry import NullRuntimeSpanContext
 from src.core.entities import AudioQueueItem, AudioQueueItemStatus, TTSConfig, TTSRequest
 from src.core.errors import RuntimeShuttingDownError
 from src.core.interfaces import IAudioQueue
@@ -156,7 +157,7 @@ class InMemoryAudioQueue(IAudioQueue):
 
             if len(queue) >= self._max_queue_size:
                 logger.warning("[QUEUE] Guild %s queue full (%s items)", guild_id, self._max_queue_size)
-                item.mark_failed("Fila de audio cheia. Tente novamente mais tarde.")
+                item.mark_failed("Audio queue is full")
                 history.append(item)
                 self._trim_finished_history_unlocked(guild_id)
                 return None
@@ -341,13 +342,13 @@ class RedisAudioQueue(IAudioQueue):
                 attributes={"guild_id": str(guild_id) if guild_id is not None else "unknown"},
             )
             if self._telemetry is not None
-            else _null_span_context() as span
+            else NullRuntimeSpanContext() as span
         ):
             queue_key = self._queue_key(guild_id)
             queue_size = await self._redis.llen(queue_key)
             if queue_size >= self._max_queue_size:
                 logger.warning("[QUEUE] Guild %s queue full (%s items)", guild_id, self._max_queue_size)
-                item.mark_failed("Fila de audio cheia. Tente novamente mais tarde.")
+                item.mark_failed("Audio queue is full")
                 await self._store_item(item)
                 await self._redis.rpush(self._items_key(guild_id), item.item_id)
                 span.set_attribute("result_code", "queue_full")
@@ -371,7 +372,7 @@ class RedisAudioQueue(IAudioQueue):
                 attributes={"guild_id": str(guild_id) if guild_id is not None else "unknown"},
             )
             if self._telemetry is not None
-            else _null_span_context() as span
+            else NullRuntimeSpanContext() as span
         ):
             item_id = await self._redis.lpop(self._queue_key(guild_id))
             if item_id is None:
@@ -463,7 +464,7 @@ class RedisAudioQueue(IAudioQueue):
                 attributes={"guild_id": str(guild_id) if guild_id is not None else "unknown"},
             )
             if self._telemetry is not None
-            else _null_span_context() as span
+            else NullRuntimeSpanContext() as span
         ):
             ttl = ttl_seconds or self._guild_lock_ttl_seconds
             acquired = bool(await self._redis.set(self._lock_key(guild_id), owner_token, ex=ttl, nx=True))
@@ -477,7 +478,7 @@ class RedisAudioQueue(IAudioQueue):
                 attributes={"guild_id": str(guild_id) if guild_id is not None else "unknown"},
             )
             if self._telemetry is not None
-            else _null_span_context()
+            else NullRuntimeSpanContext()
         ):
             lock_key = self._lock_key(guild_id)
             current = await self._redis.get(lock_key)
@@ -493,32 +494,22 @@ class RedisAudioQueue(IAudioQueue):
                 attributes={"guild_id": str(guild_id) if guild_id is not None else "unknown"},
             )
             if self._telemetry is not None
-            else _null_span_context() as span
+            else NullRuntimeSpanContext() as span
         ):
             lock_key = self._lock_key(guild_id)
             current = await self._redis.get(lock_key)
             if current is None or self._decode(current) != owner_token:
                 span.set_attribute("result_code", "lost")
                 return False
-            expire = getattr(self._redis, "expire", None)
-            renewed = (
-                bool(await self._redis.set(lock_key, owner_token, ex=ttl_seconds))
-                if expire is None
-                else bool(await expire(lock_key, ttl_seconds))
-            )
+            renewed = bool(await self._redis.expire(lock_key, ttl_seconds))
             span.set_attribute("result_code", "renewed" if renewed else "lost")
             return renewed
 
+    async def ping(self) -> object:
+        return await self._redis.ping()
+
     async def aclose(self) -> None:
-        close = getattr(self._redis, "aclose", None)
-        if close is not None:
-            await close()
-            return
-        close = getattr(self._redis, "close", None)
-        if close is not None:
-            maybe_result = close()
-            if asyncio.iscoroutine(maybe_result):
-                await maybe_result
+        await self._redis.aclose()
 
     async def _store_item(self, item: AudioQueueItem, ttl_seconds: int | None = None) -> None:
         await self._redis.set(self._item_key(item.item_id), json.dumps(_item_to_payload(item)), ex=ttl_seconds)
@@ -587,7 +578,7 @@ class RedisAudioQueue(IAudioQueue):
                 attributes={"guild_id": str(guild_id) if guild_id is not None else "unknown"},
             )
             if self._telemetry is not None
-            else _null_span_context() as span
+            else NullRuntimeSpanContext() as span
         ):
             acquired = bool(await self._redis.set(self._processing_key(guild_id), owner_token, ex=ttl_seconds, nx=True))
             span.set_attribute("result_code", "acquired" if acquired else "busy")
@@ -600,7 +591,7 @@ class RedisAudioQueue(IAudioQueue):
                 attributes={"guild_id": str(guild_id) if guild_id is not None else "unknown"},
             )
             if self._telemetry is not None
-            else _null_span_context()
+            else NullRuntimeSpanContext()
         ):
             processing_key = self._processing_key(guild_id)
             current = await self._redis.get(processing_key)
@@ -621,19 +612,14 @@ class RedisAudioQueue(IAudioQueue):
                 attributes={"guild_id": str(guild_id) if guild_id is not None else "unknown"},
             )
             if self._telemetry is not None
-            else _null_span_context() as span
+            else NullRuntimeSpanContext() as span
         ):
             processing_key = self._processing_key(guild_id)
             current = await self._redis.get(processing_key)
             if current is None or self._decode(current) != owner_token:
                 span.set_attribute("result_code", "lost")
                 return False
-            expire = getattr(self._redis, "expire", None)
-            renewed = (
-                bool(await self._redis.set(processing_key, owner_token, ex=ttl_seconds))
-                if expire is None
-                else bool(await expire(processing_key, ttl_seconds))
-            )
+            renewed = bool(await self._redis.expire(processing_key, ttl_seconds))
             span.set_attribute("result_code", "renewed" if renewed else "lost")
             return renewed
 
@@ -654,15 +640,3 @@ class RedisAudioQueue(IAudioQueue):
                 guild_id=guild_id,
                 age_seconds=time.time() - oldest_item.created_at,
             )
-
-
-class _null_span_context:
-    def __enter__(self) -> _null_span_context:
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        del exc_type, exc, tb
-        return False
-
-    def set_attribute(self, key: str, value: Any) -> None:
-        del key, value

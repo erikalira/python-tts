@@ -18,6 +18,15 @@ SPEAK_RESULT_PLAYBACK_TIMEOUT = "playback_timeout"
 SPEAK_RESULT_VOICE_CONNECTION_FAILED = "voice_connection_failed"
 SPEAK_RESULT_VOICE_PERMISSION_DENIED = "voice_permission_denied"
 SPEAK_RESULT_UNKNOWN_ERROR = "unknown_error"
+SPEAK_TIMEOUT_RESULT_CODES = frozenset({SPEAK_RESULT_GENERATION_TIMEOUT, SPEAK_RESULT_PLAYBACK_TIMEOUT})
+
+CONFIG_RESULT_OK = "ok"
+CONFIG_RESULT_MISSING_GUILD_ID = "missing_guild_id"
+CONFIG_RESULT_UNSUPPORTED_ENGINE = "unsupported_engine"
+CONFIG_RESULT_INVALID_FISH_AUDIO_VOICE_ID = "invalid_fish_audio_voice_id"
+CONFIG_RESULT_RATE_OUT_OF_RANGE = "rate_out_of_range"
+CONFIG_RESULT_SAVE_FAILED = "save_failed"
+CONFIG_RESULT_RESET_FAILED = "reset_failed"
 
 JOIN_RESULT_OK = "ok"
 JOIN_RESULT_MISSING_GUILD_ID = "missing_guild_id"
@@ -76,6 +85,8 @@ class SpeakTextResult(ResultBase):
     queue_size: int | None = None
     item_id: str | None = None
     error_detail: str | None = None
+    engine: str | None = None
+    """Telemetry label for the TTS engine; None when no request reached it."""
 
 
 @dataclass(slots=True)
@@ -89,7 +100,7 @@ class TTSConfigurationData(ResultBase):
 @dataclass(slots=True)
 class ConfigureTTSResult(ResultBase):
     success: bool
+    code: str
     guild_id: int | None = None
     config: TTSConfigurationData | None = None
-    message: str | None = None
     scope: str | None = None

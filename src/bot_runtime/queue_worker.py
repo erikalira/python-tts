@@ -7,7 +7,8 @@ import logging
 import uuid
 from typing import Protocol
 
-from src.application.dto import SpeakTextResult
+from src.application.dto import SPEAK_TIMEOUT_RESULT_CODES, SpeakTextResult
+from src.application.runtime_telemetry import NullRuntimeSpanContext
 from src.core.interfaces import IAudioQueue
 from src.infrastructure.opentelemetry_runtime import OpenTelemetryRuntime
 
@@ -107,7 +108,7 @@ class BotQueueWorker:
         with (
             self._otel_runtime.start_internal_span("queue_worker.poll")
             if self._otel_runtime is not None
-            else _null_span_context()
+            else NullRuntimeSpanContext()
         ):
             guild_ids = await self._list_guild_ids()
         for guild_id in guild_ids:
@@ -139,13 +140,10 @@ class BotQueueWorker:
                     self._otel_runtime.start_consumer_span(
                         "queue_worker.process_guild_item",
                         carrier=next_item.trace_context,
-                        attributes={
-                            "guild_id": str(guild_id) if guild_id is not None else "unknown",
-                            "engine": self._resolve_engine_name(next_item),
-                        },
+                        attributes={"guild_id": str(guild_id) if guild_id is not None else "unknown"},
                     )
                     if self._otel_runtime is not None
-                    else _null_span_context() as span
+                    else NullRuntimeSpanContext() as span
                 ):
                     processing_acquired = await self._acquire_processing_lease(guild_id)
                     if not processing_acquired:
@@ -159,7 +157,9 @@ class BotQueueWorker:
                     try:
                         result = await self._queue_orchestrator.start_processing_for_item(guild_id)
                         span.set_attribute("result_code", result.code)
-                        span.set_attribute("timeout_flag", result.code in {"generation_timeout", "playback_timeout"})
+                        span.set_attribute("timeout_flag", result.code in SPEAK_TIMEOUT_RESULT_CODES)
+                        if result.engine is not None:
+                            span.set_attribute("engine", result.engine)
                     finally:
                         processing_renew_task.cancel()
                         await asyncio.gather(processing_renew_task, return_exceptions=True)
@@ -232,21 +232,3 @@ class BotQueueWorker:
                     return
         except asyncio.CancelledError:
             raise
-
-    def _resolve_engine_name(self, item) -> str:
-        override = item.request.config_override
-        if override is not None and override.engine:
-            return override.engine
-        return "configured_default"
-
-
-class _null_span_context:
-    def __enter__(self) -> _null_span_context:
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        del exc_type, exc, tb
-        return False
-
-    def set_attribute(self, key: str, value) -> None:
-        del key, value

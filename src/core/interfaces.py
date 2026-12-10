@@ -108,7 +108,14 @@ class IConfigRepository(ABC):
 
     @abstractmethod
     def get_config(self, guild_id: int | None = None, user_id: int | None = None) -> TTSConfig:
-        """Get resolved TTS configuration for a guild/user scope or the global default."""
+        """Get resolved TTS configuration for a guild/user scope or the global default.
+
+        May block on storage; code running on the event loop uses ``get_config_async``.
+        """
+
+    @abstractmethod
+    async def get_config_async(self, guild_id: int | None = None, user_id: int | None = None) -> TTSConfig:
+        """Same resolution as ``get_config``, without blocking the event loop."""
 
     @abstractmethod
     async def load_config_async(self, guild_id: int | None = None, user_id: int | None = None) -> TTSConfig:
@@ -127,20 +134,8 @@ class IConfigRepository(ABC):
         """Delete TTS configuration for a specific guild or guild/user scope."""
 
     @abstractmethod
-    def get_effective_scope(self, guild_id: int | None = None, user_id: int | None = None) -> str:
+    async def get_effective_scope_async(self, guild_id: int | None = None, user_id: int | None = None) -> str:
         """Return whether the resolved config comes from user, guild, or default scope."""
-
-
-class IInputListener(ABC):
-    """Interface for input listening (keyboard, etc)."""
-
-    @abstractmethod
-    def start(self) -> None:
-        """Start listening for input."""
-
-    @abstractmethod
-    def stop(self) -> None:
-        """Stop listening for input."""
 
 
 class IAudioQueue(ABC):
@@ -287,6 +282,17 @@ class IAudioQueue(ABC):
             guild_id: Guild identifier
             older_than_seconds: Remove items older than this duration
         """
+
+    async def ping(self) -> object:
+        """Check that the backend is reachable.
+
+        Returns the backend's reply, falsy when unhealthy, and raises when it
+        cannot be reached. In-process backends have nothing to reach.
+        """
+        return True
+
+    async def aclose(self) -> None:
+        """Release backend connections. In-process backends hold none."""
 
 
 class IAudioFileCleanup(ABC):

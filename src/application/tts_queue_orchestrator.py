@@ -19,10 +19,12 @@ from src.application.dto import (
     SPEAK_RESULT_VOICE_CHANNEL_NOT_FOUND,
     SPEAK_RESULT_VOICE_CONNECTION_FAILED,
     SPEAK_RESULT_VOICE_PERMISSION_DENIED,
+    SPEAK_TIMEOUT_RESULT_CODES,
     SpeakTextResult,
 )
 from src.application.runtime_telemetry import NullRuntimeSpanContext, RuntimeSpan, RuntimeTelemetry
 from src.application.telemetry import BotRuntimeTelemetry, NoOpBotRuntimeTelemetry
+from src.application.tts_engine_label import resolve_engine_label
 from src.application.voice_channel_resolution import VoiceChannelResolutionService
 from src.core.entities import AudioFile, AudioQueueItem, TTSConfig, TTSRequest
 from src.core.errors import VoiceConnectionError, VoicePermissionError
@@ -34,8 +36,6 @@ from src.core.timeouts import (
 
 logger = logging.getLogger(__name__)
 
-_TIMEOUT_RESULT_CODES = frozenset({SPEAK_RESULT_GENERATION_TIMEOUT, SPEAK_RESULT_PLAYBACK_TIMEOUT})
-
 
 @dataclass(eq=False)
 class _StageFailed(Exception):
@@ -43,8 +43,6 @@ class _StageFailed(Exception):
 
     code: str
     error: str
-    # OpenTelemetry label when it differs from the requested engine.
-    otel_engine: str | None = None
 
 
 class TTSQueueOrchestrator:
@@ -105,12 +103,12 @@ class TTSQueueOrchestrator:
         await self._audio_queue.update_item(item)
         request = item.request
         audio = None
+        config: TTSConfig | None = None
         processing_started_at = time.perf_counter()
 
         with self._start_span(
             "tts_queue.process_item",
             guild_id=str(request.guild_id) if request.guild_id is not None else "unknown",
-            engine=self._resolve_engine_name(item),
         ) as processing_span:
             try:
                 try:
@@ -164,14 +162,15 @@ class TTSQueueOrchestrator:
                         item,
                         code=failure.code,
                         error=failure.error,
+                        config=config,
                         processing_span=processing_span,
-                        otel_engine=failure.otel_engine,
                     )
             except Exception as exc:
                 return await self._fail(
                     item,
                     code=self._classify_error(exc),
                     error=str(exc),
+                    config=config,
                     processing_span=processing_span,
                     exception=exc,
                 )
@@ -207,11 +206,7 @@ class TTSQueueOrchestrator:
                 item.item_id,
                 self._generation_timeout_seconds,
             )
-            raise _StageFailed(
-                SPEAK_RESULT_GENERATION_TIMEOUT,
-                "Tempo limite excedido durante geracao do audio",
-                otel_engine=config.engine,
-            ) from None
+            raise _StageFailed(SPEAK_RESULT_GENERATION_TIMEOUT, "Audio generation timed out") from None
 
     async def _ensure_connected(self, voice_channel: IVoiceChannel) -> float:
         """Connect when needed and return the time spent connecting, in milliseconds."""
@@ -247,20 +242,17 @@ class TTSQueueOrchestrator:
                 item.item_id,
                 self._playback_timeout_seconds,
             )
-            raise _StageFailed(
-                SPEAK_RESULT_PLAYBACK_TIMEOUT,
-                "Tempo limite excedido durante reproducao",
-                otel_engine=config.engine,
-            ) from None
+            raise _StageFailed(SPEAK_RESULT_PLAYBACK_TIMEOUT, "Audio playback timed out") from None
 
     def _succeed(self, item: AudioQueueItem, *, config: TTSConfig, processing_span: RuntimeSpan) -> SpeakTextResult:
+        processing_span.set_attribute("engine", config.engine)
         processing_span.set_attribute("result_code", SPEAK_RESULT_OK)
         processing_span.set_attribute("timeout_flag", False)
         self._telemetry.record_processing_result(
             item=item,
             success=True,
             code=SPEAK_RESULT_OK,
-            engine=self._resolve_engine_name(item),
+            engine=config.engine,
         )
         if self._otel_runtime is not None:
             self._otel_runtime.record_queue_item_processed(
@@ -276,7 +268,9 @@ class TTSQueueOrchestrator:
                     engine=config.engine,
                     latency_seconds=item.completed_at - item.created_at,
                 )
-        return SpeakTextResult(success=True, code=SPEAK_RESULT_OK, queued=False, item_id=item.item_id)
+        return SpeakTextResult(
+            success=True, code=SPEAK_RESULT_OK, queued=False, item_id=item.item_id, engine=config.engine
+        )
 
     async def _fail(
         self,
@@ -284,15 +278,18 @@ class TTSQueueOrchestrator:
         *,
         code: str,
         error: str,
+        config: TTSConfig | None,
         processing_span: RuntimeSpan,
-        otel_engine: str | None = None,
         exception: Exception | None = None,
     ) -> SpeakTextResult:
         item.mark_failed(error)
         await self._audio_queue.update_item(item)
 
-        engine = self._resolve_engine_name(item)
-        timeout_flag = code in _TIMEOUT_RESULT_CODES
+        # Stages before the config load fail without one; the label still has to
+        # name the engine the item would have used.
+        engine = config.engine if config else await resolve_engine_label(item.request, self._config_repository)
+        timeout_flag = code in SPEAK_TIMEOUT_RESULT_CODES
+        processing_span.set_attribute("engine", engine)
         processing_span.set_attribute("result_code", code)
         processing_span.set_attribute("timeout_flag", timeout_flag)
         self._telemetry.record_processing_result(item=item, success=False, code=code, engine=engine)
@@ -301,12 +298,14 @@ class TTSQueueOrchestrator:
                 self._otel_runtime.mark_span_error(processing_span, exception)
             self._otel_runtime.record_queue_item_processed(
                 guild_id=item.request.guild_id,
-                engine=otel_engine or engine,
+                engine=engine,
                 result_code=code,
                 success=False,
                 timeout_flag=timeout_flag,
             )
-        return SpeakTextResult(success=False, code=code, queued=True, item_id=item.item_id, error_detail=error)
+        return SpeakTextResult(
+            success=False, code=code, queued=True, item_id=item.item_id, error_detail=error, engine=engine
+        )
 
     async def _cleanup_audio(self, audio: AudioFile | None) -> None:
         if not audio:
@@ -343,9 +342,3 @@ class TTSQueueOrchestrator:
             rate=override.rate,
             output_device=base_config.output_device,
         )
-
-    def _resolve_engine_name(self, item: AudioQueueItem) -> str:
-        override = item.request.config_override
-        if override is not None and override.engine:
-            return override.engine
-        return "configured_default"
