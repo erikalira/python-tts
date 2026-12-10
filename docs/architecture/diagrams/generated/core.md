@@ -42,10 +42,6 @@ classDiagram
     save_config_async(guild_id: int, config: TTSConfig)* bool
     set_config(guild_id: int, config: TTSConfig)* None
   }
-  class IInputListener {
-    start()* None
-    stop()* None
-  }
   class ITTSEngine {
     generate_audio(text: str, config: TTSConfig)* AudioFile
   }

@@ -1,13 +1,11 @@
 """Dependency injection container."""
 
 import importlib.util
-import inspect
 import logging
 import os
 import uuid
 from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any, cast
 
 import discord
 from discord import app_commands
@@ -30,7 +28,7 @@ from src.application.use_cases import (
 )
 from src.application.voice_channel_resolution import VoiceChannelResolutionService
 from src.bot_runtime.queue_worker import BotQueueWorker
-from src.bot_runtime.readiness import AudioQueueHealthPort, BotReadinessProbe, ConfigRepositoryHealthPort
+from src.bot_runtime.readiness import BotReadinessProbe
 from src.bot_runtime.stream_poller import StreamPoller
 from src.core.interfaces import IAudioQueue
 from src.infrastructure.audio_queue import InMemoryAudioQueue, RedisAudioQueue
@@ -53,8 +51,8 @@ from src.infrastructure.tts.audio_cleanup import FileAudioCleanup
 from src.infrastructure.tts.engines import FishAudioSettings, RoutedTTSEngine
 from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
 from src.infrastructure.twitch import TwitchStreamStatusProvider
-from src.presentation.discord_command_handlers import StreamCommandUseCases
 from src.presentation.discord_commands import DiscordCommands
+from src.presentation.discord_streams_handler import StreamCommandUseCases
 from src.presentation.discord_stream_announcer import DiscordStreamAnnouncer
 from src.presentation.http_controllers import SpeakController, VoiceContextController
 
@@ -83,8 +81,8 @@ class Container:
         intents = discord.Intents.default()
         intents.voice_states = True
         self.discord_client = discord.Client(intents=intents)
-        self.command_tree: Any = app_commands.CommandTree(self.discord_client)
-        self.otel_runtime: Any = OpenTelemetryRuntime(
+        self.command_tree: app_commands.CommandTree[discord.Client] = app_commands.CommandTree(self.discord_client)
+        self.otel_runtime: OpenTelemetryRuntime = OpenTelemetryRuntime(
             enabled=config.otel_enabled,
             service_name=config.otel_service_name,
             queue_backend=config.tts_queue_backend,
@@ -100,7 +98,7 @@ class Container:
             playback_timeout_seconds=config.tts_playback_timeout_seconds,
             idle_disconnect_timeout_seconds=config.voice_idle_disconnect_timeout_seconds,
         )
-        self.audio_queue: Any = self._build_audio_queue(config)
+        self.audio_queue: IAudioQueue = self._build_audio_queue(config)
         self.audio_cleanup = FileAudioCleanup()
         self.tts_engine = RoutedTTSEngine(fish_audio=self._build_fish_audio_settings(config))
         self.tts_catalog = RuntimeTTSCatalog()
@@ -118,7 +116,7 @@ class Container:
             telemetry=self.runtime_telemetry,
             otel_runtime=self.otel_runtime,
         )
-        self.queue_worker: Any = BotQueueWorker(
+        self.queue_worker: BotQueueWorker = BotQueueWorker(
             audio_queue=self.audio_queue,
             queue_orchestrator=self.tts_queue_orchestrator,
             guild_lock_ttl_seconds=config.queue_guild_lock_ttl_seconds,
@@ -131,8 +129,8 @@ class Container:
             config=config,
             discord_client=self.discord_client,
             queue_worker=self.queue_worker,
-            config_repository=cast(ConfigRepositoryHealthPort, self.config_repository),
-            audio_queue=cast(AudioQueueHealthPort, self.audio_queue),
+            config_storage=config_storage,
+            audio_queue=self.audio_queue,
         )
 
         self.speak_use_case = SpeakTextUseCase(
@@ -141,6 +139,7 @@ class Container:
             max_text_length=config.max_text_length,
             voice_channel_resolution=self.voice_channel_resolution,
             queue_orchestrator=self.tts_queue_orchestrator,
+            config_repository=self.config_repository,
             queue_runtime_is_active=self.queue_worker.is_running,
             telemetry=self.runtime_telemetry,
             otel_runtime=self.otel_runtime,
@@ -259,9 +258,6 @@ class Container:
         )
 
     def _build_audio_queue(self, config: Config) -> IAudioQueue:
-        otel_runtime = getattr(self, "otel_runtime", None)
-        if not isinstance(otel_runtime, OpenTelemetryRuntime):
-            otel_runtime = None
         if config.tts_queue_backend == "redis":
             if Redis is None:
                 raise RuntimeError("redis package is required for TTS_QUEUE_BACKEND=redis")
@@ -284,13 +280,13 @@ class Container:
                 max_queue_size=config.tts_queue_max_size,
                 key_prefix=config.redis_key_prefix,
                 completed_item_ttl_seconds=config.redis_completed_item_ttl_seconds,
-                telemetry=otel_runtime,
+                telemetry=self.otel_runtime,
             )
 
         logger.info("[CONTAINER] Using in-memory audio queue")
         return InMemoryAudioQueue(
             max_queue_size=config.tts_queue_max_size,
-            telemetry=otel_runtime,
+            telemetry=self.otel_runtime,
         )
 
     def _log_voice_runtime_status(self) -> None:
@@ -339,16 +335,6 @@ class Container:
                 self.discord_client.is_ready(),
             )
 
-        @self.discord_client.event
-        async def on_voice_state_update(
-            member: discord.Member,
-            before: discord.VoiceState,
-            after: discord.VoiceState,
-        ) -> None:
-            del before
-            channel = after.channel if isinstance(after.channel, discord.VoiceChannel) else None
-            self.voice_channel_repository.update_member_cache(member.id, channel)
-
     def _gateway_session_id(self) -> str:
         ws = getattr(self.discord_client, "ws", None)
         session_id = getattr(ws, "session_id", None)
@@ -367,8 +353,7 @@ class Container:
             return
 
         try:
-            if hasattr(self.command_tree, "set_translator") and hasattr(self, "discord_commands"):
-                await self.command_tree.set_translator(self.discord_commands.command_translator())
+            await self.command_tree.set_translator(self.discord_commands.command_translator())
             await self.command_tree.sync()
             self._commands_synced = True
             logger.info("Slash commands synced")
@@ -394,15 +379,8 @@ class Container:
             await self.stream_poller.stop()
         for provider in self.stream_providers.values():
             await provider.aclose()
-        close_queue = getattr(self.audio_queue, "aclose", None)
-        if callable(close_queue):
-            close_result = close_queue()
-            if inspect.isawaitable(close_result):
-                await close_result
-        otel_runtime = getattr(self, "otel_runtime", None)
-        otel_shutdown = getattr(otel_runtime, "shutdown", None)
-        if callable(otel_shutdown):
-            otel_shutdown()
+        await self.audio_queue.aclose()
+        self.otel_runtime.shutdown()
 
     async def readiness_payload(self) -> dict[str, object]:
         return await self.readiness_probe.payload()

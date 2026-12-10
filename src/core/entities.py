@@ -1,11 +1,14 @@
 """Domain entities - pure business objects without external dependencies."""
 
+import logging
 import re
 import time
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Optional
 from uuid import uuid4
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass
@@ -19,12 +22,44 @@ class TTSRequest:
     config_override: Optional["TTSConfig"] = None
 
 
-SUPPORTED_TTS_ENGINES: tuple[str, ...] = ("gtts", "pyttsx3", "edge-tts", "fish-audio")
+class TTSEngineName(StrEnum):
+    """Engine identifiers, for comparisons. Stored and transmitted as plain strings."""
+
+    GTTS = "gtts"
+    PYTTSX3 = "pyttsx3"
+    EDGE_TTS = "edge-tts"
+    FISH_AUDIO = "fish-audio"
+
+
+SUPPORTED_TTS_ENGINES: tuple[str, ...] = tuple(engine.value for engine in TTSEngineName)
 """Engine identifiers accepted by configuration and runtime validation.
 
 Single source of truth: the bot's startup validation and the ``/config`` use
 case both read this, so the two cannot drift apart.
 """
+
+MIN_SPEECH_RATE = 50
+MAX_SPEECH_RATE = 300
+"""Speech rate range accepted everywhere a rate is configured or overridden."""
+
+
+def is_supported_speech_rate(rate: int) -> bool:
+    """Return whether ``rate`` is inside the supported range."""
+    return MIN_SPEECH_RATE <= rate <= MAX_SPEECH_RATE
+
+
+def clamp_speech_rate(rate: int) -> int:
+    """Bring an already stored rate into the supported range.
+
+    For values loaded from files, databases or the environment, which older
+    versions accepted up to 500: rejecting them would block startup or every
+    request. New input is rejected instead, with ``is_supported_speech_rate``.
+    """
+    clamped = max(MIN_SPEECH_RATE, min(MAX_SPEECH_RATE, rate))
+    if clamped != rate:
+        logger.warning("Speech rate %s is outside the supported range, using %s", rate, clamped)
+    return clamped
+
 
 DEFAULT_FISH_AUDIO_MODEL = "s2.1-pro-free"
 """Model sent as the Fish Audio ``model`` request header when none is configured.

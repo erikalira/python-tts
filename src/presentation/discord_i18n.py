@@ -25,6 +25,15 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "error.load_voice_config": "❌ Não foi possível carregar a configuração atual da voz.",
         "config.update_error": "❌ Erro ao atualizar sua configuração",
         "config.reset_error": "❌ Erro ao resetar sua configuração",
+        "config.error.missing_guild_id": "❌ O ID do servidor é obrigatório",
+        "config.error.unsupported_engine": "❌ Engine inválida. Use uma destas: {engines}",
+        "config.error.invalid_fish_audio_voice_id": (
+            "❌ voice_id inválido para o fish-audio. É esperado um reference_id hexadecimal de 32 caracteres "
+            "copiado do fish.audio, por exemplo 0123456789abcdef0123456789abcdef"
+        ),
+        "config.error.rate_out_of_range": "❌ A taxa de fala deve estar entre {min_rate} e {max_rate}",
+        "config.error.save_failed": "❌ Falha ao salvar a configuração",
+        "config.error.reset_failed": "❌ Falha ao resetar a configuração",
         "config.title.current": "Sua Configuração de Voz",
         "config.description.current": "Configurações pessoais em {guild_name}",
         "config.title.updated": "✅ Configuração Atualizada",
@@ -163,6 +172,15 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "error.load_voice_config": "❌ Could not load the current voice configuration.",
         "config.update_error": "❌ Error updating your configuration",
         "config.reset_error": "❌ Error resetting your configuration",
+        "config.error.missing_guild_id": "❌ Guild ID is required",
+        "config.error.unsupported_engine": "❌ Invalid engine. Use one of: {engines}",
+        "config.error.invalid_fish_audio_voice_id": (
+            "❌ Invalid voice_id for fish-audio. Expected a 32-character hexadecimal reference_id "
+            "copied from fish.audio, for example 0123456789abcdef0123456789abcdef"
+        ),
+        "config.error.rate_out_of_range": "❌ Rate must be between {min_rate} and {max_rate}",
+        "config.error.save_failed": "❌ Failed to save configuration",
+        "config.error.reset_failed": "❌ Failed to reset configuration",
         "config.title.current": "Your Voice Configuration",
         "config.description.current": "Personal settings in {guild_name}",
         "config.title.updated": "✅ Configuration Updated",

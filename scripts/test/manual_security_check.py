@@ -82,6 +82,7 @@ async def test_security_vulnerability() -> None:
         audio_queue=audio_queue,
         voice_channel_resolution=voice_channel_resolution,
         queue_orchestrator=queue_orchestrator,
+        config_repository=config_repository,
     )
 
     print("\nSCENARIO:")
@@ -155,6 +156,7 @@ async def test_security_valid_scenario() -> None:
         audio_queue=audio_queue,
         voice_channel_resolution=voice_channel_resolution,
         queue_orchestrator=queue_orchestrator,
+        config_repository=config_repository,
     )
 
     print("\nSCENARIO:")

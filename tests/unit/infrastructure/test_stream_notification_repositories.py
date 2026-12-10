@@ -73,6 +73,50 @@ async def test_json_corrupt_file_is_moved_aside_and_service_recovers(repo, tmp_p
     assert len(await repo.list_subscriptions(1)) == 1
 
 
+def _fail_reads_of(monkeypatch, failing_path):
+    real_open = open
+
+    def flaky_open(file, *args, **kwargs):
+        if os.fspath(file) == os.fspath(failing_path):
+            raise OSError("temporary read error")
+        return real_open(file, *args, **kwargs)
+
+    monkeypatch.setattr(module, "open", flaky_open, raising=False)
+
+
+async def test_json_read_error_keeps_the_registrations(repo, tmp_path, monkeypatch):
+    await repo.add_subscription(sub())
+    _fail_reads_of(monkeypatch, guild_file(tmp_path))
+
+    with pytest.raises(OSError):
+        await repo.list_subscriptions(1)
+    with pytest.raises(OSError):
+        await repo.add_subscription(sub(channel_id="222", name="other"))
+    monkeypatch.undo()
+
+    assert [path.name for path in guild_file(tmp_path).parent.iterdir()] == ["1.json"]
+    assert [s.platform_channel_id for s in await repo.list_subscriptions(1)] == ["111"]
+
+
+async def test_json_read_error_in_one_guild_does_not_hide_the_others(repo, tmp_path, monkeypatch):
+    await repo.add_subscription(sub(guild_id=1))
+    await repo.add_subscription(sub(guild_id=2, channel_id="222"))
+    _fail_reads_of(monkeypatch, guild_file(tmp_path, 1))
+
+    grouped = await repo.list_all_subscriptions()
+
+    assert list(grouped) == [("twitch", "222")]
+    assert guild_file(tmp_path, 1).exists()
+
+
+async def test_json_undecodable_bytes_are_treated_as_corrupt(repo, tmp_path):
+    path = guild_file(tmp_path)
+    path.write_bytes(b"\xff\xfe\x00")
+
+    assert await repo.list_subscriptions(1) == []
+    assert (path.parent / "1.json.corrupt").exists()
+
+
 async def test_json_wrong_structure_is_treated_as_corrupt(repo, tmp_path):
     path = guild_file(tmp_path)
     path.write_text("[1, 2]", encoding="utf-8")

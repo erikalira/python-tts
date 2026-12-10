@@ -18,14 +18,10 @@ classDiagram
     play_audio(audio: AudioFile) None
   }
   class DiscordVoiceChannelRepository {
-    cleanup_all() None
     find_by_channel_id(channel_id: int) Optional[IVoiceChannel]
     find_by_guild_id(guild_id: Optional[int]) Optional[IVoiceChannel]
     find_by_member_id(member_id: int) Optional[IVoiceChannel]
-    find_connected_channel() Optional[IVoiceChannel]
-    get_cache_stats() dict
-    update_member_cache(member_id: int, channel: Optional[discord.VoiceChannel])
-  }
+    find_connected_channel() Optional[IVoiceChannel]  }
   class EdgeTTSEngine {
     generate_audio(text: str, config: TTSConfig) AudioFile
   }

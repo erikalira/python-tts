@@ -20,6 +20,7 @@ from src.application.use_cases import (
     JoinVoiceChannelUseCase,
     LeaveVoiceChannelUseCase,
 )
+from src.core.entities import TTSConfig
 from src.infrastructure.audio_queue import InMemoryAudioQueue
 
 
@@ -52,6 +53,29 @@ class TestSpeakTextUseCase:
         assert result.starts_immediately is True
         assert len(mock_tts_engine.calls) == 0
         assert len(mock_channel_repository.channel.played_audio) == 0
+
+    @pytest.mark.parametrize(("stored_engine", "text"), [("pyttsx3", "hello"), ("edge-tts", "")])
+    async def test_submission_is_labelled_with_the_configured_engine(
+        self,
+        mock_tts_engine,
+        mock_channel_repository,
+        mock_config_repository,
+        mock_audio_queue,
+        build_speak_use_case,
+        stored_engine,
+        text,
+    ):
+        mock_config_repository.set_config(789012, TTSConfig(engine=stored_engine))
+        use_case = build_speak_use_case(
+            mock_tts_engine=mock_tts_engine,
+            mock_channel_repository=mock_channel_repository,
+            mock_config_repository=mock_config_repository,
+            mock_audio_queue=mock_audio_queue,
+        )
+
+        result = await use_case.execute(SpeakTextInputDTO(text=text, guild_id=789012, member_id=345678))
+
+        assert result.engine == stored_engine
 
     async def test_execute_missing_text(
         self,
@@ -243,10 +267,11 @@ class TestConfigureTTSUseCase:
         """Test getting current configuration."""
         use_case = ConfigureTTSUseCase(config_repository=mock_config_repository)
 
-        result = use_case.get_config(guild_id=123)
+        result = await use_case.get_config_async(guild_id=123)
 
         assert result == ConfigureTTSResult(
             success=True,
+            code="ok",
             guild_id=123,
             config=TTSConfigurationData(
                 engine="gtts",
@@ -337,12 +362,7 @@ class TestConfigureTTSUseCase:
 
         result = await use_case.update_config_async(guild_id=123, engine="invalid")
 
-        assert result == ConfigureTTSResult(
-            success=False,
-            message="Invalid engine. Use one of: 'gtts', 'pyttsx3', 'edge-tts', 'fish-audio'",
-        )
-        assert result.message is not None
-        assert "Invalid engine" in result.message
+        assert result == ConfigureTTSResult(success=False, code="unsupported_engine")
 
     @pytest.mark.asyncio
     async def test_update_fish_audio_engine_with_reference_id(self, mock_config_repository):
@@ -372,8 +392,7 @@ class TestConfigureTTSUseCase:
         )
 
         assert result.success is False
-        assert result.message is not None
-        assert "fish-audio" in result.message
+        assert result.code == "invalid_fish_audio_voice_id"
         # Nothing was persisted.
         assert mock_config_repository.get_config(123).engine == "gtts"
 
@@ -571,8 +590,7 @@ class TestConfigureTTSUseCaseRejectionPaths:
         result = await use_case.update_config_async(guild_id=123, rate=49)
 
         assert result.success is False
-        assert result.message is not None
-        assert "between 50 and 300" in result.message
+        assert result.code == "rate_out_of_range"
         assert mock_config_repository.get_config(123).rate == 180
 
     @pytest.mark.asyncio
@@ -583,6 +601,30 @@ class TestConfigureTTSUseCaseRejectionPaths:
 
         assert result.success is False
         assert mock_config_repository.get_config(123).rate == 180
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("changes", [{"rate": 200}, {"language": "en"}, {"voice_id": "other"}])
+    async def test_stored_unsupported_engine_does_not_block_other_changes(self, mock_config_repository, changes):
+        mock_config_repository.set_config(123, TTSConfig(engine="retired-engine"))
+        use_case = ConfigureTTSUseCase(config_repository=mock_config_repository)
+
+        result = await use_case.update_config_async(guild_id=123, **changes)
+
+        assert result.success is True
+        saved = mock_config_repository.get_config(123)
+        assert saved.engine == "retired-engine"
+        assert {field: getattr(saved, field) for field in changes} == changes
+
+    @pytest.mark.asyncio
+    async def test_voice_only_update_is_validated_against_a_stored_fish_audio_engine(self, mock_config_repository):
+        stored = TTSConfig(engine="fish-audio", voice_id="0123456789abcdef0123456789abcdef")
+        mock_config_repository.set_config(123, stored)
+        use_case = ConfigureTTSUseCase(config_repository=mock_config_repository)
+
+        result = await use_case.update_config_async(guild_id=123, voice_id="not-hex")
+
+        assert result.success is False
+        assert mock_config_repository.get_config(123).voice_id == stored.voice_id
 
     @pytest.mark.asyncio
     async def test_failed_persistence_is_reported_not_swallowed(self, mock_config_repository):
@@ -597,8 +639,7 @@ class TestConfigureTTSUseCaseRejectionPaths:
         result = await use_case.update_config_async(guild_id=123, engine="gtts")
 
         assert result.success is False
-        assert result.message is not None
-        assert "Failed to save" in result.message
+        assert result.code == "save_failed"
 
     @pytest.mark.asyncio
     async def test_reset_reports_a_failed_delete(self, mock_config_repository):
@@ -612,5 +653,4 @@ class TestConfigureTTSUseCaseRejectionPaths:
         result = await use_case.reset_config_async(guild_id=123)
 
         assert result.success is False
-        assert result.message is not None
-        assert "Failed to reset" in result.message
+        assert result.code == "reset_failed"

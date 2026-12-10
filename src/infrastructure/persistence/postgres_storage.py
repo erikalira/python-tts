@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 from collections.abc import Callable
 from typing import Any
 
-from src.core.entities import TTSConfig
+from src.core.entities import TTSConfig, clamp_speech_rate
 
 from .config_storage import IConfigStorage
 
@@ -71,12 +72,20 @@ class PostgreSQLConfigStorage(IConfigStorage):
             return None
 
         engine, language, voice_id, rate = row
-        return TTSConfig(engine=engine, language=language, voice_id=voice_id, rate=rate)
+        return TTSConfig(engine=engine, language=language, voice_id=voice_id, rate=clamp_speech_rate(rate))
 
-    async def load(self, guild_id: int, user_id: int | None = None) -> TTSConfig | None:
-        return self.load_sync(guild_id, user_id=user_id)
+    async def ping(self) -> None:
+        await asyncio.to_thread(self._ping_sync)
+
+    def _ping_sync(self) -> None:
+        with self._connect() as conn, conn.cursor() as cursor:
+            cursor.execute("SELECT 1")
+            cursor.fetchone()
 
     async def save(self, guild_id: int, config: TTSConfig, user_id: int | None = None) -> bool:
+        return await asyncio.to_thread(self._save_sync, guild_id, config, user_id)
+
+    def _save_sync(self, guild_id: int, config: TTSConfig, user_id: int | None) -> bool:
         try:
             with self._connect() as conn:
                 with conn.cursor() as cursor:
@@ -143,6 +152,9 @@ class PostgreSQLConfigStorage(IConfigStorage):
         return True
 
     async def delete(self, guild_id: int, user_id: int | None = None) -> bool:
+        return await asyncio.to_thread(self._delete_sync, guild_id, user_id)
+
+    def _delete_sync(self, guild_id: int, user_id: int | None) -> bool:
         try:
             with self._connect() as conn:
                 with conn.cursor() as cursor:

@@ -95,9 +95,7 @@ class HTTPServer {
 class DiscordVoiceChannelRepository {
   +find_by_member_id(member_id: int) Optional[IVoiceChannel]
   +find_by_channel_id(channel_id: int) Optional[IVoiceChannel]
-  +find_by_guild_id(guild_id: Optional[int]) Optional[IVoiceChannel]
-  +update_member_cache(member_id: int, channel)
-}
+  +find_by_guild_id(guild_id: Optional[int]) Optional[IVoiceChannel]}
 class InMemoryAudioQueue {
   +enqueue(item: AudioQueueItem) Optional[str]
   +dequeue(guild_id: Optional[int]) Optional[AudioQueueItem]

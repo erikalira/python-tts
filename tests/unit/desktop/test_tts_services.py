@@ -48,6 +48,9 @@ class FakeDiscordBotClient:
     def is_available(self):
         return self.available
 
+    def has_transport(self):
+        return self.available
+
     def build_request(self, text):
         return DiscordSpeakRequestDTO(text=text, member_id="20")
 

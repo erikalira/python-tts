@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.application.tts_voice_catalog import TTSCatalog, TTSVoiceOption
+from src.core.entities import MAX_SPEECH_RATE, MIN_SPEECH_RATE
 from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
 
 from ..config.desktop_config import ConfigurationValidator, DesktopAppConfig
@@ -56,8 +57,7 @@ class GUIConfig(ConfigInterface):
         self.root.resizable(True, True)
         self.root.protocol("WM_DELETE_WINDOW", self._cancel)
         self._create_interface()
-        if hasattr(self.root, "update_idletasks"):
-            self.root.update_idletasks()
+        self.root.update_idletasks()
         self._resize_to_selected_tab(center_window=True)
         self.root.mainloop()
         return self.result
@@ -98,8 +98,7 @@ class GUIConfig(ConfigInterface):
         self._create_interface_tab(interface_frame)
         self._fit_notebook_to_selected_tab()
         self._update_tab_scrollbars()
-        if hasattr(notebook, "bind"):
-            notebook.bind("<<NotebookTabChanged>>", self._handle_tab_changed)
+        notebook.bind("<<NotebookTabChanged>>", self._handle_tab_changed)
         return notebook
 
     def _create_scrollable_tab(self, notebook: Any, title: str) -> Any:
@@ -108,13 +107,7 @@ class GUIConfig(ConfigInterface):
         tab_container = compat.ttk.Frame(notebook)
         notebook.add(tab_container, text=title)
 
-        canvas_factory = getattr(compat.tk, "Canvas", None)
-        if canvas_factory is None:
-            content_frame = compat.ttk.Frame(tab_container, padding="10")
-            content_frame.pack(fill="both", expand=True)
-            return content_frame
-
-        canvas = canvas_factory(tab_container, highlightthickness=0, borderwidth=0)
+        canvas = compat.tk.Canvas(tab_container, highlightthickness=0, borderwidth=0)
         scrollbar = compat.ttk.Scrollbar(tab_container, orient="vertical", command=canvas.yview)
         content_frame = compat.ttk.Frame(canvas, padding="10")
 
@@ -137,24 +130,22 @@ class GUIConfig(ConfigInterface):
         return content_frame
 
     def _bind_mousewheel(self, canvas: Any, content_frame: Any) -> None:
-        def _on_mousewheel(event: object) -> None:
-            delta = getattr(event, "delta", 0)
-            if delta == 0:
+        def _on_mousewheel(event: Any) -> None:
+            if event.delta == 0:
                 return
-            canvas.yview_scroll(int(-delta / 120), "units")
+            canvas.yview_scroll(int(-event.delta / 120), "units")
 
         def _bind(_event: object = None) -> None:
-            if self.root and hasattr(self.root, "bind_all"):
+            if self.root:
                 self.root.bind_all("<MouseWheel>", _on_mousewheel)
 
         def _unbind(_event: object = None) -> None:
-            if self.root and hasattr(self.root, "unbind_all"):
+            if self.root:
                 self.root.unbind_all("<MouseWheel>")
 
         for widget in (canvas, content_frame):
-            if hasattr(widget, "bind"):
-                widget.bind("<Enter>", _bind)
-                widget.bind("<Leave>", _unbind)
+            widget.bind("<Enter>", _bind)
+            widget.bind("<Leave>", _unbind)
 
     def _create_discord_tab(self, parent: Any) -> None:
         from . import tk_support as compat
@@ -166,10 +157,8 @@ class GUIConfig(ConfigInterface):
         member_id_var = self.member_id_var
         member_id_entry = compat.ttk.Entry(parent, textvariable=member_id_var, width=50)
         member_id_entry.pack(fill="x", pady=(0, 10))
-        if hasattr(member_id_entry, "focus_set"):
-            root = self.root
-            if root is not None:
-                root.after(0, member_id_entry.focus_set)
+        if self.root is not None:
+            self.root.after(0, member_id_entry.focus_set)
         compat.ttk.Label(parent, text="Bot URL:").pack(anchor="w", pady=(0, 5))
         self.bot_url_var = compat.tk.StringVar(value=self.config.discord.bot_url)
         compat.ttk.Entry(parent, textvariable=self.bot_url_var, width=50).pack(fill="x", pady=(0, 10))
@@ -217,8 +206,7 @@ class GUIConfig(ConfigInterface):
             state="readonly",
         )
         voice_combobox.pack(fill="x", pady=(0, 10))
-        if hasattr(voice_combobox, "bind"):
-            voice_combobox.bind("<<ComboboxSelected>>", self._handle_voice_selection)
+        voice_combobox.bind("<<ComboboxSelected>>", self._handle_voice_selection)
         compat.ttk.Label(
             parent,
             text=(
@@ -235,7 +223,7 @@ class GUIConfig(ConfigInterface):
         compat.ttk.Label(parent, text="Voice ID:").pack(anchor="w", pady=(0, 5))
         self.voice_id_var = compat.tk.StringVar(value=self.config.tts.voice_id)
         compat.ttk.Entry(parent, textvariable=self.voice_id_var, width=50).pack(fill="x", pady=(0, 10))
-        compat.ttk.Label(parent, text="Speed (50-400):").pack(anchor="w", pady=(0, 5))
+        compat.ttk.Label(parent, text=f"Speed ({MIN_SPEECH_RATE}-{MAX_SPEECH_RATE}):").pack(anchor="w", pady=(0, 5))
         self.rate_var = compat.tk.StringVar(value=str(self.config.tts.rate))
         compat.ttk.Entry(parent, textvariable=self.rate_var, width=50).pack(fill="x", pady=(0, 10))
 
@@ -384,11 +372,11 @@ class GUIConfig(ConfigInterface):
         if selected_option is None:
             return
 
-        if self.engine_var is not None and hasattr(self.engine_var, "set"):
+        if self.engine_var is not None:
             self.engine_var.set(selected_option.engine)
-        if self.language_var is not None and hasattr(self.language_var, "set"):
+        if self.language_var is not None:
             self.language_var.set(selected_option.language)
-        if self.voice_id_var is not None and hasattr(self.voice_id_var, "set"):
+        if self.voice_id_var is not None:
             self.voice_id_var.set(selected_option.voice_id)
 
     def _cancel(self) -> None:
@@ -402,24 +390,20 @@ class GUIConfig(ConfigInterface):
         self._resize_to_selected_tab()
 
     def _fit_notebook_to_selected_tab(self) -> None:
-        if not self._notebook or not hasattr(self._notebook, "update_idletasks"):
+        if not self._notebook:
             return
 
         self._notebook.update_idletasks()
-        selected_tab = self._notebook.select() if hasattr(self._notebook, "select") else None
+        selected_tab = self._notebook.select()
         selected_widget = self._notebook.nametowidget(selected_tab) if selected_tab else None
         if selected_widget is None:
             return
 
         tab_height = min(selected_widget.winfo_reqheight(), self._MAX_NOTEBOOK_TAB_HEIGHT)
-        if hasattr(self._notebook, "configure"):
-            self._notebook.configure(height=tab_height)
+        self._notebook.configure(height=tab_height)
 
     def _update_tab_scrollbars(self) -> None:
         for canvas, scrollbar in self._tab_scroll_pairs:
-            if not hasattr(canvas, "update_idletasks") or not hasattr(scrollbar, "winfo_manager"):
-                continue
-
             canvas.update_idletasks()
             scrollregion = canvas.bbox("all")
             viewport_height = canvas.winfo_height()
@@ -437,7 +421,7 @@ class GUIConfig(ConfigInterface):
             return
 
         self.root.update_idletasks()
-        selected_tab = self._notebook.select() if hasattr(self._notebook, "select") else None
+        selected_tab = self._notebook.select()
         selected_widget = self._notebook.nametowidget(selected_tab) if selected_tab else None
         if selected_widget is None:
             return

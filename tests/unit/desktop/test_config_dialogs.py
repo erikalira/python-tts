@@ -91,10 +91,49 @@ class DummyWidget:
     def add(self, *_args, **_kwargs):
         return None
 
+    def bind(self, *_args, **_kwargs):
+        return None
+
+    def configure(self, **_kwargs):
+        return None
+
+    def set(self, *_args):
+        return None
+
+    def select(self):
+        return ""
+
+    def update_idletasks(self):
+        return None
+
+    def focus_set(self):
+        return None
+
+    def winfo_manager(self):
+        return "pack"
+
+    def pack_forget(self):
+        return None
+
+
+class DummyCanvas(DummyWidget):
+    def yview(self, *_args):
+        return None
+
+    def create_window(self, *_args, **_kwargs):
+        return 1
+
+    def bbox(self, *_args):
+        return None
+
+    def winfo_height(self):
+        return 0
+
 
 def build_fake_tk_module():
     return SimpleNamespace(
         Tk=DummyRoot,
+        Canvas=DummyCanvas,
         StringVar=lambda value="": DummyVar(value),
         BooleanVar=lambda value=False: DummyVar(value),
         BOTH="both",
@@ -291,10 +330,19 @@ def test_gui_config_create_tabs_populates_variables(monkeypatch):
     gui.config.interface.local_tts_enabled = True
 
     monkeypatch.setattr(tk_support, "tk", build_fake_tk_module())
-    monkeypatch.setattr(tk_support, "ttk", build_fake_ttk_module())
+    fake_ttk = build_fake_ttk_module()
+    labels = []
+
+    def record_label(*args, **kwargs):
+        labels.append(kwargs.get("text"))
+        return DummyWidget(*args, **kwargs)
+
+    fake_ttk.Label = record_label
+    monkeypatch.setattr(tk_support, "ttk", fake_ttk)
 
     gui._create_interface()
 
+    assert "Speed (50-300):" in labels
     assert gui.member_id_var.get() == "123"
     assert gui.bot_url_var.get() == "http://bot"
     assert gui.engine_var.get() == "pyttsx3"

@@ -7,7 +7,8 @@ import logging
 import uuid
 from typing import Protocol
 
-from src.application.dto import SpeakTextResult
+from src.application.dto import SPEAK_TIMEOUT_RESULT_CODES, SpeakTextResult
+from src.application.runtime_telemetry import NullRuntimeSpanContext
 from src.core.interfaces import IAudioQueue
 from src.infrastructure.opentelemetry_runtime import OpenTelemetryRuntime
 
@@ -37,6 +38,7 @@ class BotQueueWorker:
         audio_queue: IAudioQueue,
         queue_orchestrator: QueueOrchestratorPort,
         poll_interval_seconds: float = 0.2,
+        max_poll_backoff_seconds: float = 30.0,
         guild_lock_ttl_seconds: int = 30,
         guild_lock_renew_interval_seconds: float | None = None,
         processing_lease_ttl_seconds: int | None = None,
@@ -46,6 +48,7 @@ class BotQueueWorker:
         self._audio_queue = audio_queue
         self._queue_orchestrator = queue_orchestrator
         self._poll_interval_seconds = poll_interval_seconds
+        self._max_poll_backoff_seconds = max_poll_backoff_seconds
         self._guild_lock_ttl_seconds = guild_lock_ttl_seconds
         self._guild_lock_renew_interval_seconds = (
             guild_lock_renew_interval_seconds
@@ -89,27 +92,33 @@ class BotQueueWorker:
         self._runner_task = None
 
     async def _run(self) -> None:
-        try:
-            while not self._stop_event.is_set():
-                with (
-                    self._otel_runtime.start_internal_span("queue_worker.poll")
-                    if self._otel_runtime is not None
-                    else _null_span_context()
-                ):
-                    guild_ids = await self._list_guild_ids()
-                for guild_id in guild_ids:
-                    task = self._guild_tasks.get(guild_id)
-                    if task and not task.done():
-                        continue
-                    self._guild_tasks[guild_id] = asyncio.create_task(
-                        self._drain_guild(guild_id),
-                        name=f"discord-bot-queue-guild-{guild_id}",
-                    )
-                await asyncio.sleep(self._poll_interval_seconds)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.exception("[QUEUE_WORKER] Unhandled queue worker failure")
+        delay = self._poll_interval_seconds
+        while not self._stop_event.is_set():
+            try:
+                await self._poll_once()
+                delay = self._poll_interval_seconds
+            except Exception:
+                # A backend outage must not end the loop: queued items would
+                # stay unplayed until the next Discord on_ready.
+                delay = min(delay * 2, self._max_poll_backoff_seconds)
+                logger.exception("[QUEUE_WORKER] Queue poll failed, retrying in %.1fs", delay)
+            await asyncio.sleep(delay)
+
+    async def _poll_once(self) -> None:
+        with (
+            self._otel_runtime.start_internal_span("queue_worker.poll")
+            if self._otel_runtime is not None
+            else NullRuntimeSpanContext()
+        ):
+            guild_ids = await self._list_guild_ids()
+        for guild_id in guild_ids:
+            task = self._guild_tasks.get(guild_id)
+            if task and not task.done():
+                continue
+            self._guild_tasks[guild_id] = asyncio.create_task(
+                self._drain_guild(guild_id),
+                name=f"discord-bot-queue-guild-{guild_id}",
+            )
 
     async def _drain_guild(self, guild_id: int | None) -> None:
         lock_acquired = False
@@ -131,13 +140,10 @@ class BotQueueWorker:
                     self._otel_runtime.start_consumer_span(
                         "queue_worker.process_guild_item",
                         carrier=next_item.trace_context,
-                        attributes={
-                            "guild_id": str(guild_id) if guild_id is not None else "unknown",
-                            "engine": self._resolve_engine_name(next_item),
-                        },
+                        attributes={"guild_id": str(guild_id) if guild_id is not None else "unknown"},
                     )
                     if self._otel_runtime is not None
-                    else _null_span_context() as span
+                    else NullRuntimeSpanContext() as span
                 ):
                     processing_acquired = await self._acquire_processing_lease(guild_id)
                     if not processing_acquired:
@@ -151,7 +157,9 @@ class BotQueueWorker:
                     try:
                         result = await self._queue_orchestrator.start_processing_for_item(guild_id)
                         span.set_attribute("result_code", result.code)
-                        span.set_attribute("timeout_flag", result.code in {"generation_timeout", "playback_timeout"})
+                        span.set_attribute("timeout_flag", result.code in SPEAK_TIMEOUT_RESULT_CODES)
+                        if result.engine is not None:
+                            span.set_attribute("engine", result.engine)
                     finally:
                         processing_renew_task.cancel()
                         await asyncio.gather(processing_renew_task, return_exceptions=True)
@@ -224,21 +232,3 @@ class BotQueueWorker:
                     return
         except asyncio.CancelledError:
             raise
-
-    def _resolve_engine_name(self, item) -> str:
-        override = item.request.config_override
-        if override is not None and override.engine:
-            return override.engine
-        return "configured_default"
-
-
-class _null_span_context:
-    def __enter__(self) -> _null_span_context:
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        del exc_type, exc, tb
-        return False
-
-    def set_attribute(self, key: str, value) -> None:
-        del key, value

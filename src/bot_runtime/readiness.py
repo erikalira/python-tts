@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import asyncio
-from collections.abc import Awaitable, Callable
 from dataclasses import asdict
-from typing import Protocol, Self, cast
+from typing import Protocol
 
 from src.application.dto import BotDependencyReadinessDTO, BotReadinessResponseDTO
 
@@ -33,51 +31,20 @@ class QueueWorkerReadinessPort(Protocol):
         ...
 
 
-class DatabaseCursorPort(Protocol):
-    """Minimal DB cursor surface used by readiness pings."""
-
-    def __enter__(self) -> Self: ...
-
-    def __exit__(self, exc_type: object, exc: object, traceback: object) -> object: ...
-
-    def execute(self, query: str) -> object: ...
-
-    def fetchone(self) -> object: ...
-
-
-class DatabaseConnectionPort(Protocol):
-    """Minimal DB connection/context-manager surface."""
-
-    def __enter__(self) -> Self: ...
-
-    def __exit__(self, exc_type: object, exc: object, traceback: object) -> object: ...
-
-    def cursor(self) -> DatabaseCursorPort: ...
-
-
 class ConfigStorageHealthPort(Protocol):
-    """Storage adapter surface used for readiness pings."""
+    """Config storage surface used for readiness pings."""
 
-    def _connect(self) -> DatabaseConnectionPort: ...
-
-
-class ConfigRepositoryHealthPort(Protocol):
-    """Repository surface exposing its concrete storage health adapter."""
-
-    @property
-    def _storage(self) -> object: ...
-
-
-class RedisHealthPort(Protocol):
-    """Redis client surface used by readiness pings."""
-
-    def ping(self) -> object | Awaitable[object]: ...
+    async def ping(self) -> None:
+        """Raise when the backend cannot be reached."""
+        ...
 
 
 class AudioQueueHealthPort(Protocol):
-    """Audio queue surface exposing the Redis client when configured."""
+    """Audio queue surface used for readiness pings."""
 
-    _redis: RedisHealthPort | object
+    async def ping(self) -> object:
+        """Return the backend's reply, falsy when unhealthy."""
+        ...
 
 
 class BotReadinessProbe:
@@ -89,13 +56,13 @@ class BotReadinessProbe:
         config: BotReadinessConfig,
         discord_client: DiscordClientReadinessPort,
         queue_worker: QueueWorkerReadinessPort,
-        config_repository: ConfigRepositoryHealthPort,
+        config_storage: ConfigStorageHealthPort,
         audio_queue: AudioQueueHealthPort,
     ) -> None:
         self._config = config
         self._discord_client = discord_client
         self._queue_worker = queue_worker
-        self._config_repository = config_repository
+        self._config_storage = config_storage
         self._audio_queue = audio_queue
 
     async def payload(self) -> dict[str, object]:
@@ -132,20 +99,8 @@ class BotReadinessProbe:
                 detail=f"{self._config.config_storage_backend} backend configured",
             )
 
-        storage = self._config_repository._storage
-        connect = getattr(storage, "_connect", None)
-        if not callable(connect):
-            return self._dependency("postgres", ok=False, required=True, detail="connect method unavailable")
-        connect_to_database = cast(Callable[[], DatabaseConnectionPort], connect)
-
-        def _ping_postgres() -> None:
-            conn = connect_to_database()
-            with conn, conn.cursor() as cursor:
-                cursor.execute("SELECT 1")
-                cursor.fetchone()
-
         try:
-            await asyncio.to_thread(_ping_postgres)
+            await self._config_storage.ping()
         except Exception as exc:
             return self._dependency("postgres", ok=False, required=True, detail=str(exc))
         return self._dependency("postgres", ok=True, required=True, detail="SELECT 1 succeeded")
@@ -159,16 +114,8 @@ class BotReadinessProbe:
                 detail=f"{self._config.tts_queue_backend} backend configured",
             )
 
-        redis_client = self._audio_queue._redis
-        ping = getattr(redis_client, "ping", None)
-        if not callable(ping):
-            return self._dependency("redis", ok=False, required=True, detail="ping method unavailable")
-        ping_redis = cast(Callable[[], object | Awaitable[object]], ping)
-
         try:
-            result = ping_redis()
-            if asyncio.iscoroutine(result):
-                result = await result
+            result = await self._audio_queue.ping()
         except Exception as exc:
             return self._dependency("redis", ok=False, required=True, detail=str(exc))
         return self._dependency("redis", ok=bool(result), required=True, detail=f"ping returned {result!r}")

@@ -10,8 +10,10 @@
 #   - optionally waits for the Release workflow of the tag to finish;
 #   - checks that the instance is RUNNING;
 #   - connects with `gcloud compute ssh --tunnel-through-iap`, which addresses
-#     the instance by name (the ephemeral public IP is irrelevant) and pins the
-#     host key per instance ID in ~/.ssh/google_compute_known_hosts;
+#     the instance by name (the ephemeral public IP is irrelevant), with the
+#     maintainer's key (GCP_SSH_KEY_FILE) and strict host key checking: the key
+#     is pinned per instance ID in ~/.ssh/google_compute_known_hosts, seeded
+#     from the host keys the guest agent publishes (guest attributes);
 #   - runs vm-deploy.sh on the host and prints the resulting /health.
 #
 #   ./deploy-gcp.sh v1.2.5            deploy a released tag
@@ -28,6 +30,11 @@ GCP_PROJECT="${GCP_PROJECT:-}"
 DEPLOY_USER="${DEPLOY_USER:-ubuntu}"
 APP_DIR="${APP_DIR:-/opt/python-tts}"
 RELEASE_WORKFLOW="${RELEASE_WORKFLOW:-release.yml}"
+# The maintainer's key (its .pub is var.ssh_public_key in OpenTofu). Passing it
+# stops gcloud from generating a passphrase-less ~/.ssh/google_compute_engine
+# and pushing it into metadata.
+GCP_SSH_KEY_FILE="${GCP_SSH_KEY_FILE:-${HOME}/.ssh/python-tts-gcp}"
+GCP_STRICT_HOST_KEY_CHECKING="${GCP_STRICT_HOST_KEY_CHECKING:-yes}"
 
 log() {
   printf '[deploy-gcp] %s\n' "$*"
@@ -48,12 +55,17 @@ Options:
   --wait          Wait for the tag's Release workflow run to succeed (needs gh)
   -h, --help      Show this help
 
-Connects through IAP with `gcloud compute ssh --tunnel-through-iap`.
+Connects through IAP with `gcloud compute ssh --tunnel-through-iap`, using your
+own key (--ssh-key-file) and --strict-host-key-checking. The private key and its
+.pub must exist (gcloud would otherwise generate a new key); a passphrase is
+prompted on /dev/tty or served by ssh-agent.
 
 Environment overrides:
   GCP_INSTANCE (python-tts-bot), GCP_ZONE (us-central1-a), GCP_PROJECT,
   DEPLOY_USER (ubuntu), APP_DIR (/opt/python-tts),
-  RELEASE_WORKFLOW (release.yml)
+  RELEASE_WORKFLOW (release.yml),
+  GCP_SSH_KEY_FILE (~/.ssh/python-tts-gcp),
+  GCP_STRICT_HOST_KEY_CHECKING (yes; only yes or ask are accepted)
 USAGE
 }
 
@@ -78,8 +90,26 @@ remote() {
   gcloud compute ssh "${DEPLOY_USER}@${GCP_INSTANCE}" \
     --zone "${GCP_ZONE}" ${project_args[@]+"${project_args[@]}"} \
     --tunnel-through-iap \
+    --ssh-key-file "${GCP_SSH_KEY_FILE}" \
+    --strict-host-key-checking="${GCP_STRICT_HOST_KEY_CHECKING}" \
     --quiet \
     --command "$1"
+}
+
+# Refuses to continue unless the private key and its .pub exist: gcloud
+# generates (and publishes) a new passphrase-less key when either is missing.
+# A key that opens without a passphrase is warned about, not blocked.
+check_ssh_key() {
+  local key="${GCP_SSH_KEY_FILE}"
+  [ -f "${key}" ] || fail "SSH key not found: ${key}. Create it with 'ssh-keygen -t ed25519 -f ${key}' and use its .pub as ssh_public_key in OpenTofu (or set GCP_SSH_KEY_FILE)."
+  [ -f "${key}.pub" ] || fail "Public key not found: ${key}.pub. Regenerate it with 'ssh-keygen -y -f ${key} > ${key}.pub'; gcloud would otherwise create a new key."
+  if command -v ssh-keygen >/dev/null 2>&1 && ssh-keygen -y -P '' -f "${key}" >/dev/null 2>&1; then
+    log "WARNING: ${key} has no passphrase. Protect it with: ssh-keygen -p -f ${key}"
+  fi
+  case "${GCP_STRICT_HOST_KEY_CHECKING}" in
+    yes | ask) ;;
+    *) fail "GCP_STRICT_HOST_KEY_CHECKING must be 'yes' or 'ask' (got '${GCP_STRICT_HOST_KEY_CHECKING}'); host key checking is never disabled." ;;
+  esac
 }
 
 wait_for_release() {
@@ -141,6 +171,10 @@ main() {
   # not after the workflow finishes.
   require gcloud "install the Google Cloud CLI and run 'gcloud auth login'."
   [ -n "${GCP_PROJECT}" ] && project_args=(--project "${GCP_PROJECT}")
+  # DEPLOY_USER prefixes the gcloud target: a leading '-' would be read as a flag.
+  (LC_ALL=C && [[ "${DEPLOY_USER}" =~ ^[A-Za-z_][A-Za-z0-9._-]*$ ]]) \
+    || fail "DEPLOY_USER '${DEPLOY_USER}' is not a plain account name (letters, digits, '.', '_', '-')."
+  check_ssh_key
 
   if [ "${wait_release}" = true ]; then
     [ "${target}" != "--rollback" ] || fail "--wait applies to a release tag, not --rollback."
@@ -160,7 +194,7 @@ main() {
 
   # ssh reports connection failures as 255; gcloud passes that through.
   if [ "${rc}" -eq 255 ]; then
-    fail "SSH through IAP to ${GCP_INSTANCE} failed. Check 'gcloud auth login', the IAP-tunnel IAM role and the python-tts-allow-ssh firewall rule (35.235.240.0/20)." 3
+    fail "SSH through IAP to ${GCP_INSTANCE} failed. Check 'gcloud auth login', the IAP-tunnel IAM role and the python-tts-allow-ssh firewall rule (35.235.240.0/20), or the host key is not pinned yet (strict host key checking): see Access -> guest attributes in docs/deploy/SMALL_CLOUD_VM_DEPLOY.md." 3
   fi
   [ "${rc}" -eq 0 ] || fail "vm-deploy.sh (or gcloud) exited with ${rc}. Roll back with: $0 --rollback" 2
 
