@@ -3,17 +3,16 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import json
 import logging
 import os
-import tempfile
 from collections import defaultdict
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 from src.application.stream_notifications import StreamSubscription, SubscriptionKey
+from src.infrastructure.persistence.json_files import write_json_atomically
 
 logger = logging.getLogger(__name__)
 
@@ -71,7 +70,9 @@ class JSONStreamNotificationRepository:
                 data = json.load(file)
         except FileNotFoundError:
             return empty
-        except (OSError, json.JSONDecodeError) as exc:
+        # Invalid content only (bad JSON or encoding). An OSError may be
+        # temporary, so it propagates and the registrations stay in place.
+        except ValueError as exc:
             logger.error("[STREAMS] Failed to read %s: %s", path, exc)
             self._set_corrupt_file_aside(path)
             return empty
@@ -94,18 +95,7 @@ class JSONStreamNotificationRepository:
             logger.error("[STREAMS] Could not move unreadable file %s aside: %s", path, exc)
 
     def _write_state(self, guild_id: int, state: dict[str, Any]) -> None:
-        path = self._path(guild_id)
-        fd, tmp_name = tempfile.mkstemp(dir=self._dir, prefix=f"{int(guild_id)}.", suffix=".tmp")
-        try:
-            with os.fdopen(fd, "w", encoding="utf-8") as file:
-                json.dump(state, file, indent=2)
-                file.flush()
-                os.fsync(file.fileno())
-            os.replace(tmp_name, path)
-        except BaseException:
-            with contextlib.suppress(OSError):
-                os.unlink(tmp_name)
-            raise
+        write_json_atomically(self._path(guild_id), state)
 
     @staticmethod
     def _to_subscription(guild_id: int, raw: dict[str, Any]) -> StreamSubscription | None:
@@ -201,7 +191,12 @@ class JSONStreamNotificationRepository:
                     guild_id = int(path.stem)
                 except ValueError:
                     continue
-                for raw in self._read_state(guild_id)["subscriptions"]:
+                try:
+                    state = self._read_state(guild_id)
+                except OSError as exc:
+                    logger.error("[STREAMS] Skipping guild %s this time, could not read %s: %s", guild_id, path, exc)
+                    continue
+                for raw in state["subscriptions"]:
                     sub = self._to_subscription(guild_id, raw)
                     if sub is not None:
                         collected.append(sub)

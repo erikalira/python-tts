@@ -6,10 +6,23 @@ import logging
 from dataclasses import replace
 
 from src.application.dto import ConfigureTTSResult, TTSConfigurationData
-from src.core.entities import SUPPORTED_TTS_ENGINES, normalize_fish_audio_reference_id
+from src.application.tts_config_validation import TTSSettingsError, validate_tts_settings
+from src.core.entities import MAX_SPEECH_RATE, MIN_SPEECH_RATE, SUPPORTED_TTS_ENGINES
 from src.core.interfaces import IConfigRepository
 
 logger = logging.getLogger(__name__)
+
+_VALIDATION_MESSAGES = {
+    TTSSettingsError.UNSUPPORTED_ENGINE: (
+        "Invalid engine. Use one of: " + ", ".join(f"'{name}'" for name in SUPPORTED_TTS_ENGINES)
+    ),
+    TTSSettingsError.INVALID_FISH_AUDIO_VOICE_ID: (
+        "Invalid voice_id for fish-audio. Expected a 32-character hexadecimal "
+        "reference_id copied from fish.audio, for example "
+        "0123456789abcdef0123456789abcdef"
+    ),
+    TTSSettingsError.RATE_OUT_OF_RANGE: f"Rate must be between {MIN_SPEECH_RATE} and {MAX_SPEECH_RATE}",
+}
 
 
 class ConfigureTTSUseCase:
@@ -49,46 +62,26 @@ class ConfigureTTSUseCase:
 
         logger.info("[CONFIG_USE_CASE] Updating config for guild %s", guild_id)
         current_config = self._config_repository.get_config(guild_id, user_id=user_id)
-        updates: dict[str, object] = {}
+        # Validate what this update resolves to, not just what it sets: switching
+        # to fish-audio while keeping another engine's voice_id would otherwise
+        # persist a configuration that can never speak.
+        validation = validate_tts_settings(
+            engine=current_config.engine if engine is None else engine,
+            voice_id=current_config.voice_id if voice_id is None else voice_id,
+            rate=rate,
+            # A stored engine that is no longer supported must not block
+            # changing the rate, language or voice.
+            require_supported_engine=engine is not None,
+        )
+        if validation.error is not None:
+            return ConfigureTTSResult(success=False, message=_VALIDATION_MESSAGES[validation.error])
 
+        updates: dict[str, object] = {"voice_id": validation.voice_id}
         if engine is not None:
-            if engine.lower() not in SUPPORTED_TTS_ENGINES:
-                valid = ", ".join(f"'{name}'" for name in SUPPORTED_TTS_ENGINES)
-                return ConfigureTTSResult(
-                    success=False,
-                    message=f"Invalid engine. Use one of: {valid}",
-                )
-            updates["engine"] = engine.lower()
+            updates["engine"] = validation.engine
         if language is not None:
             updates["language"] = language.lower()
-        if voice_id is not None:
-            updates["voice_id"] = voice_id
-
-        # Validate against the engine this update resolves to, not just the one
-        # being set: switching to fish-audio while keeping another engine's
-        # voice_id would otherwise persist a configuration that can never speak.
-        resolved_engine = str(updates.get("engine", current_config.engine))
-        if resolved_engine == "fish-audio":
-            resolved_voice_id = str(updates.get("voice_id", current_config.voice_id))
-            normalized_voice_id = normalize_fish_audio_reference_id(resolved_voice_id)
-            if normalized_voice_id is None:
-                return ConfigureTTSResult(
-                    success=False,
-                    message=(
-                        "Invalid voice_id for fish-audio. Expected a 32-character hexadecimal "
-                        "reference_id copied from fish.audio, for example "
-                        "0123456789abcdef0123456789abcdef"
-                    ),
-                )
-            # Persist what was validated, not the raw input: a pasted identifier
-            # often carries whitespace, and storing it would send that to the API.
-            updates["voice_id"] = normalized_voice_id
         if rate is not None:
-            if not (50 <= rate <= 300):
-                return ConfigureTTSResult(
-                    success=False,
-                    message="Rate must be between 50 and 300",
-                )
             updates["rate"] = rate
 
         # Build a new config instead of mutating the repository's instance: an

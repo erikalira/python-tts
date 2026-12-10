@@ -7,6 +7,7 @@ import logging
 from src.application.dto import (
     JOIN_RESULT_MISSING_GUILD_ID,
     JOIN_RESULT_OK,
+    JOIN_RESULT_RUNTIME_SHUTTING_DOWN,
     JOIN_RESULT_USER_NOT_IN_CHANNEL,
     JOIN_RESULT_VOICE_CHANNEL_NOT_FOUND,
     JOIN_RESULT_VOICE_CONNECTION_FAILED,
@@ -22,6 +23,7 @@ from src.application.dto import (
     VoiceContextQueryDTO,
     VoiceContextResult,
 )
+from src.core.errors import RuntimeShuttingDownError
 from src.core.interfaces import IVoiceChannelRepository
 
 logger = logging.getLogger(__name__)
@@ -47,6 +49,13 @@ class JoinVoiceChannelUseCase:
 
         try:
             await channel.connect()
+        except RuntimeShuttingDownError as exc:
+            logger.warning("[JOIN_USE_CASE] Not connecting, the runtime is shutting down: %s", exc)
+            return JoinVoiceChannelResult(
+                success=False,
+                code=JOIN_RESULT_RUNTIME_SHUTTING_DOWN,
+                error_detail=str(exc),
+            )
         except Exception as exc:
             logger.error("[JOIN_USE_CASE] Failed to connect to voice channel: %s", exc, exc_info=True)
             return JoinVoiceChannelResult(

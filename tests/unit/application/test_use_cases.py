@@ -20,6 +20,7 @@ from src.application.use_cases import (
     JoinVoiceChannelUseCase,
     LeaveVoiceChannelUseCase,
 )
+from src.core.entities import TTSConfig
 from src.infrastructure.audio_queue import InMemoryAudioQueue
 
 
@@ -583,6 +584,30 @@ class TestConfigureTTSUseCaseRejectionPaths:
 
         assert result.success is False
         assert mock_config_repository.get_config(123).rate == 180
+
+    @pytest.mark.asyncio
+    @pytest.mark.parametrize("changes", [{"rate": 200}, {"language": "en"}, {"voice_id": "other"}])
+    async def test_stored_unsupported_engine_does_not_block_other_changes(self, mock_config_repository, changes):
+        mock_config_repository.set_config(123, TTSConfig(engine="retired-engine"))
+        use_case = ConfigureTTSUseCase(config_repository=mock_config_repository)
+
+        result = await use_case.update_config_async(guild_id=123, **changes)
+
+        assert result.success is True
+        saved = mock_config_repository.get_config(123)
+        assert saved.engine == "retired-engine"
+        assert {field: getattr(saved, field) for field in changes} == changes
+
+    @pytest.mark.asyncio
+    async def test_voice_only_update_is_validated_against_a_stored_fish_audio_engine(self, mock_config_repository):
+        stored = TTSConfig(engine="fish-audio", voice_id="0123456789abcdef0123456789abcdef")
+        mock_config_repository.set_config(123, stored)
+        use_case = ConfigureTTSUseCase(config_repository=mock_config_repository)
+
+        result = await use_case.update_config_async(guild_id=123, voice_id="not-hex")
+
+        assert result.success is False
+        assert mock_config_repository.get_config(123).voice_id == stored.voice_id
 
     @pytest.mark.asyncio
     async def test_failed_persistence_is_reported_not_swallowed(self, mock_config_repository):

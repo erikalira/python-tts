@@ -9,14 +9,27 @@ from aiohttp import web
 from src.application.dto import BotSpeakRequestDTO, SpeakTextInputDTO, VoiceContextQueryDTO
 from src.application.rate_limiting import RateLimiter, RateLimitRequest, RateLimitResult
 from src.application.runtime_telemetry import NullRuntimeSpanContext, RuntimeTelemetry
+from src.application.tts_config_validation import TTSSettingsError, validate_tts_settings
 from src.application.use_cases import GetCurrentVoiceContextUseCase, SpeakTextUseCase
-from src.core.entities import SUPPORTED_TTS_ENGINES, TTSConfig, normalize_fish_audio_reference_id
+from src.core.entities import MAX_SPEECH_RATE, MIN_SPEECH_RATE, TTSConfig
 from src.core.interfaces import IConfigRepository
 from src.presentation.http_presenters import HTTPSpeakPresenter, HTTPVoiceContextPresenter
 
 logger = logging.getLogger(__name__)
 
 _ALLOW_RATE_LIMIT_RESULT = RateLimitResult(allowed=True, scope="disabled")
+
+# These reach a response body and a log line, so they name the field and never
+# echo the caller-supplied value: a CRLF in it could forge log entries.
+_OVERRIDE_ERROR_MESSAGES = {
+    TTSSettingsError.UNSUPPORTED_ENGINE: "Unsupported engine override: not a supported TTS engine",
+    TTSSettingsError.INVALID_FISH_AUDIO_VOICE_ID: (
+        "Invalid voice_id override for fish-audio: expected a 32-character hexadecimal id"
+    ),
+    TTSSettingsError.RATE_OUT_OF_RANGE: (
+        f"Invalid rate override: expected a value between {MIN_SPEECH_RATE} and {MAX_SPEECH_RATE}"
+    ),
+}
 
 
 class ConfigOverrideError(ValueError):
@@ -229,32 +242,26 @@ class SpeakController:
             return None
 
         base_config = self._get_base_config(guild_id, member_id)
-        resolved_engine = str(engine or base_config.engine)
-        resolved_voice_id = str(voice_id or base_config.voice_id)
+        # None for an absent or non-numeric rate, which keeps the base one.
+        requested_rate = self._parse_int(rate)
 
         # Validate the override the same way /config does. Before Fish Audio
         # every engine was keyless, so an unvalidated engine override cost
         # nothing; now a caller holding BOT_SPEAK_TOKEN could otherwise drive the
         # operator's credentialed provider account with an arbitrary voice.
-        if resolved_engine not in SUPPORTED_TTS_ENGINES:
-            # Name the field, not the value: the value is caller-supplied and this
-            # message reaches a response body and a log line, where a CRLF
-            # would let an authorized caller forge log entries.
-            raise ConfigOverrideError("Unsupported engine override: not a supported TTS engine")
-        if resolved_engine == "fish-audio":
-            normalized_voice_id = normalize_fish_audio_reference_id(resolved_voice_id)
-            if normalized_voice_id is None:
-                raise ConfigOverrideError(
-                    "Invalid voice_id override for fish-audio: expected a 32-character hexadecimal id"
-                )
-            # Use the validated value, not the raw one.
-            resolved_voice_id = normalized_voice_id
+        validation = validate_tts_settings(
+            engine=str(engine or base_config.engine),
+            voice_id=str(voice_id or base_config.voice_id),
+            rate=requested_rate,
+        )
+        if validation.error is not None:
+            raise ConfigOverrideError(_OVERRIDE_ERROR_MESSAGES[validation.error])
 
         return TTSConfig(
-            engine=resolved_engine,
+            engine=validation.engine,
             language=str(language or base_config.language),
-            voice_id=resolved_voice_id,
-            rate=self._parse_int(rate) or base_config.rate,
+            voice_id=validation.voice_id,
+            rate=base_config.rate if requested_rate is None else requested_rate,
             output_device=base_config.output_device,
         )
 

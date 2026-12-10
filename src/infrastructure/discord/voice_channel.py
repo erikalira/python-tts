@@ -10,6 +10,7 @@ import discord
 
 from src.application.dto import DiscordVoiceChannelCacheStatsDTO
 from src.core.entities import AudioFile
+from src.core.errors import RuntimeShuttingDownError, VoiceConnectionError, VoicePermissionError
 from src.core.interfaces import IVoiceChannel, IVoiceChannelRepository
 from src.core.timeouts import (
     DEFAULT_BOT_TTS_PLAYBACK_TIMEOUT_SECONDS,
@@ -17,6 +18,7 @@ from src.core.timeouts import (
     DEFAULT_DISCORD_VOICE_CONNECTION_TIMEOUT_SECONDS,
 )
 from src.infrastructure.discord.ffmpeg_runtime import resolve_ffmpeg_executable
+from src.infrastructure.shutdown_errors import is_shutdown_error
 
 logger = logging.getLogger(__name__)
 
@@ -110,7 +112,7 @@ class DiscordVoiceChannel(IVoiceChannel):
                     return
 
                 logger.error("[VOICE_CHANNEL] Connection established but verification failed")
-                raise RuntimeError("Connection verification failed")
+                raise VoiceConnectionError("Connection verification failed")
 
             except Exception as e:
                 logger.error(f"[VOICE_CHANNEL] Connection failed: {e}")
@@ -119,7 +121,12 @@ class DiscordVoiceChannel(IVoiceChannel):
                     with suppress(discord.errors.ClientException, Exception):
                         await active_client.disconnect(force=True)
                 self._voice_client = None
-                raise RuntimeError(f"Failed to connect to voice channel: {e}") from e
+                error_type: type[Exception] = VoiceConnectionError
+                if is_shutdown_error(e):
+                    error_type = RuntimeShuttingDownError
+                elif isinstance(e, discord.Forbidden):
+                    error_type = VoicePermissionError
+                raise error_type(f"Failed to connect to voice channel: {e}") from e
 
     async def disconnect(self) -> None:
         """Disconnect from the voice channel."""
@@ -145,9 +152,11 @@ class DiscordVoiceChannel(IVoiceChannel):
             logger.warning("[VOICE_CHANNEL] Connection lost, attempting to reconnect...")
             try:
                 await self.connect()
+            except (VoicePermissionError, RuntimeShuttingDownError):
+                raise
             except Exception as e:
                 logger.error(f"[VOICE_CHANNEL] Failed to reconnect: {e}")
-                raise RuntimeError("Failed to reconnect to voice channel") from e
+                raise VoiceConnectionError("Failed to reconnect to voice channel") from e
             voice_client = self._sync_voice_client()
 
         logger.debug(f"[VOICE_CHANNEL] Voice client is connected, preparing to play audio: {audio.path}")
@@ -198,9 +207,14 @@ class DiscordVoiceChannel(IVoiceChannel):
 
             source = discord.FFmpegPCMAudio(audio.path, executable=ffmpeg_executable)
             if not voice_client:
-                raise RuntimeError("Voice client unavailable after connection")
+                raise VoiceConnectionError("Voice client unavailable after connection")
 
-            voice_client.play(source, after=audio_finished_callback)
+            try:
+                voice_client.play(source, after=audio_finished_callback)
+            except discord.ClientException as e:
+                if voice_client.is_connected():
+                    raise
+                raise VoiceConnectionError(f"Voice connection lost before playback: {e}") from e
             startup_ms = (time.perf_counter() - play_audio_started_at) * 1000
             logger.debug(
                 "[VOICE_CHANNEL] Audio queued for playback, waiting for discord.py callback... | startup_ms=%.2f",
@@ -219,7 +233,11 @@ class DiscordVoiceChannel(IVoiceChannel):
 
                 # If there was an error in the callback, raise it
                 if playback_error:
-                    raise RuntimeError(f"Audio playback error: {playback_error}")
+                    connection_lost = isinstance(playback_error, discord.ConnectionClosed) or not (
+                        voice_client.is_connected()
+                    )
+                    error_type = VoiceConnectionError if connection_lost else RuntimeError
+                    raise error_type(f"Audio playback error: {playback_error}")
 
             except TimeoutError:
                 logger.warning(
@@ -451,46 +469,29 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
         return None
 
     async def find_by_guild_id(self, guild_id: int | None) -> IVoiceChannel | None:
-        """Find first available voice channel in guild.
+        """Find the voice channel the bot is connected to in a guild.
 
         Args:
-            guild_id: Guild ID or None for any guild
+            guild_id: Guild ID
 
         Returns:
-            IVoiceChannel if found, None otherwise
+            IVoiceChannel if the bot is connected in that guild, None otherwise
         """
-        if guild_id:
-            try:
-                guild = self._client.get_guild(guild_id)
-                if guild:
-                    # Try to find connected channel first
-                    voice_client = cast(Any, guild.voice_client)
-                    if voice_client and voice_client.is_connected():
-                        for vc in guild.voice_channels:
-                            if cast(Any, vc.guild.voice_client) == voice_client:
-                                # Reuse existing instance if available
-                                if vc.id not in self._channel_instances:
-                                    self._channel_instances[vc.id] = self._create_channel_instance(vc)
-                                return self._channel_instances[vc.id]
+        if guild_id is None:
+            return None
 
-                    # Return first available channel
-                    if guild.voice_channels:
-                        vc = guild.voice_channels[0]
-                        # Reuse existing instance if available
-                        if vc.id not in self._channel_instances:
-                            self._channel_instances[vc.id] = self._create_channel_instance(vc)
-                        return self._channel_instances[vc.id]
-            except Exception as e:
-                logger.error(f"Error finding channel by guild ID {guild_id}: {e}")
-
-        # Fallback: any available channel
-        for guild in self._client.guilds:
-            if guild.voice_channels:
-                vc = guild.voice_channels[0]
-                # Reuse existing instance if available
-                if vc.id not in self._channel_instances:
-                    self._channel_instances[vc.id] = self._create_channel_instance(vc)
-                return self._channel_instances[vc.id]
+        try:
+            guild = self._client.get_guild(guild_id)
+            voice_client = cast(Any, guild.voice_client) if guild else None
+            if voice_client and voice_client.is_connected():
+                channel = voice_client.channel
+                if isinstance(channel, discord.VoiceChannel):
+                    # Reuse existing instance if available
+                    if channel.id not in self._channel_instances:
+                        self._channel_instances[channel.id] = self._create_channel_instance(channel)
+                    return self._channel_instances[channel.id]
+        except Exception as e:
+            logger.error(f"Error finding channel by guild ID {guild_id}: {e}")
 
         return None
 

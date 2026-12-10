@@ -37,7 +37,13 @@ class IVoiceChannel(ABC):
 
     @abstractmethod
     async def connect(self) -> None:
-        """Connect to the voice channel."""
+        """Connect to the voice channel.
+
+        Raises:
+            VoiceConnectionError: The connection could not be established.
+            VoicePermissionError: The platform refused the connection.
+            RuntimeShuttingDownError: The process is shutting down.
+        """
 
     @abstractmethod
     async def disconnect(self) -> None:
@@ -49,6 +55,11 @@ class IVoiceChannel(ABC):
 
         Args:
             audio: AudioFile to play
+
+        Raises:
+            VoiceConnectionError: The voice connection was lost or not restored.
+            VoicePermissionError: The platform refused the connection.
+            TimeoutError: Playback did not finish in time.
         """
 
     @abstractmethod
@@ -89,7 +100,7 @@ class IVoiceChannelRepository(ABC):
 
     @abstractmethod
     async def find_by_guild_id(self, guild_id: int | None) -> IVoiceChannel | None:
-        """Find first available voice channel in guild."""
+        """Find the voice channel the bot is connected to in a guild, or None."""
 
 
 class IConfigRepository(ABC):

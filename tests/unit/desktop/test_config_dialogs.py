@@ -291,10 +291,19 @@ def test_gui_config_create_tabs_populates_variables(monkeypatch):
     gui.config.interface.local_tts_enabled = True
 
     monkeypatch.setattr(tk_support, "tk", build_fake_tk_module())
-    monkeypatch.setattr(tk_support, "ttk", build_fake_ttk_module())
+    fake_ttk = build_fake_ttk_module()
+    labels = []
+
+    def record_label(*args, **kwargs):
+        labels.append(kwargs.get("text"))
+        return DummyWidget(*args, **kwargs)
+
+    fake_ttk.Label = record_label
+    monkeypatch.setattr(tk_support, "ttk", fake_ttk)
 
     gui._create_interface()
 
+    assert "Speed (50-300):" in labels
     assert gui.member_id_var.get() == "123"
     assert gui.bot_url_var.get() == "http://bot"
     assert gui.engine_var.get() == "pyttsx3"

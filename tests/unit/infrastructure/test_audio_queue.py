@@ -7,7 +7,7 @@ import time
 import pytest
 
 from src.core.entities import AudioQueueItem, AudioQueueItemStatus, TTSRequest
-from src.infrastructure.audio_queue import RedisAudioQueue
+from src.infrastructure.audio_queue import InMemoryAudioQueue, RedisAudioQueue
 
 
 class FakeRedis:
@@ -267,3 +267,35 @@ class TestRedisAudioQueue:
         await queue.release_processing_lease(1, "worker-a")
 
         assert await queue.is_guild_processing(1) is False
+
+
+@pytest.mark.asyncio
+class TestInMemoryAudioQueueHistory:
+    async def test_finished_items_are_released_beyond_the_history_cap(self):
+        queue = InMemoryAudioQueue()
+        for index in range(200):
+            item = AudioQueueItem(request=TTSRequest(text="done", guild_id=1, member_id=10), item_id=f"item-{index}")
+            await queue.enqueue(item)
+            dequeued = await queue.dequeue(1)
+            assert dequeued is not None
+            dequeued.mark_completed()
+            await queue.update_item(dequeued)
+
+        status = await queue.get_queue_status(1)
+
+        assert len(status.items) == 50
+        assert status.items[0].id == "item-150"
+        assert status.items[-1].id == "item-199"
+
+    async def test_rejected_items_are_released_and_pending_ones_are_kept(self):
+        queue = InMemoryAudioQueue(max_queue_size=2)
+        for index in range(200):
+            await queue.enqueue(
+                AudioQueueItem(request=TTSRequest(text="x", guild_id=1, member_id=10), item_id=f"item-{index}")
+            )
+
+        status = await queue.get_queue_status(1)
+
+        assert status.size == 2
+        assert len(status.items) == 52
+        assert [item.id for item in status.items[:2]] == ["item-0", "item-1"]

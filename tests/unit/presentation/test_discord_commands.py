@@ -19,6 +19,7 @@ from src.application.use_cases import (
     LeaveVoiceChannelUseCase,
 )
 from src.application.voice_runtime import VoiceRuntimeStatus
+from src.core.errors import RuntimeShuttingDownError
 from src.infrastructure.rate_limiting import InMemoryRateLimiter
 from src.presentation.discord_commands import DiscordCommands
 from src.presentation.discord_i18n import (
@@ -471,7 +472,7 @@ class TestDiscordCommands:
     @pytest.mark.asyncio
     async def test_handle_speak_shutdown_fallback_ignores_non_http_send_errors(self, commands_instance):
         """Test /speak suppresses non-HTTP interaction update failures during shutdown."""
-        commands_instance._speak_use_case.execute = AsyncMock(side_effect=RuntimeError("interpreter shutdown"))
+        commands_instance._speak_use_case.execute = AsyncMock(side_effect=RuntimeShuttingDownError("closing"))
 
         interaction = Mock()
         interaction.user = Mock()
@@ -654,6 +655,22 @@ class TestDiscordCommands:
         interaction.edit_original_response.assert_called_once()
         call_kwargs = interaction.edit_original_response.call_args.kwargs
         assert "not connected" in call_kwargs["content"].lower()
+
+    @pytest.mark.asyncio
+    async def test_handle_join_replies_bot_inactive_when_shutting_down(self, commands_instance):
+        commands_instance._join_use_case.execute = AsyncMock(
+            return_value=JoinVoiceChannelResult(success=False, code="runtime_shutting_down")
+        )
+        interaction = Mock()
+        interaction.user.id = 123
+        interaction.guild.id = 456
+        interaction.response = AsyncMock()
+        interaction.edit_original_response = AsyncMock()
+
+        await commands_instance._handle_join(interaction)
+
+        interaction.edit_original_response.assert_called_once()
+        assert "shutting down or inactive" in interaction.edit_original_response.call_args.kwargs["content"]
 
     @pytest.mark.asyncio
     async def test_handle_join_missing_pynacl(self, commands_instance):

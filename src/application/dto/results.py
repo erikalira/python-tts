@@ -24,6 +24,7 @@ JOIN_RESULT_MISSING_GUILD_ID = "missing_guild_id"
 JOIN_RESULT_USER_NOT_IN_CHANNEL = "user_not_in_channel"
 JOIN_RESULT_VOICE_CHANNEL_NOT_FOUND = "voice_channel_not_found"
 JOIN_RESULT_VOICE_CONNECTION_FAILED = "voice_connection_failed"
+JOIN_RESULT_RUNTIME_SHUTTING_DOWN = "runtime_shutting_down"
 
 LEAVE_RESULT_OK = "ok"
 LEAVE_RESULT_MISSING_GUILD_ID = "missing_guild_id"

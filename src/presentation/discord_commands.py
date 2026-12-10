@@ -15,7 +15,12 @@ from src.application.discord_speak_request_builder import (
     DiscordSpeakPreparationErrorCode,
     DiscordSpeakRequestBuilder,
 )
-from src.application.dto import SPEAK_RESULT_OK, SPEAK_RESULT_QUEUED, SpeakTextResult
+from src.application.dto import (
+    JOIN_RESULT_RUNTIME_SHUTTING_DOWN,
+    SPEAK_RESULT_OK,
+    SPEAK_RESULT_QUEUED,
+    SpeakTextResult,
+)
 from src.application.rate_limiting import RateLimiter, RateLimitRequest, RateLimitResult
 from src.application.tts_voice_catalog import TTSCatalog
 from src.application.use_cases import (
@@ -26,6 +31,7 @@ from src.application.use_cases import (
     SpeakTextUseCase,
 )
 from src.application.voice_runtime import VoiceRuntimeAvailability, VoiceRuntimeStatus
+from src.core.errors import RuntimeShuttingDownError
 from src.presentation.discord_command_handlers import (
     DiscordAboutCommandHandler,
     DiscordConfigCommandHandler,
@@ -227,11 +233,9 @@ class DiscordCommands:
         await interaction.response.defer(ephemeral=True)
         result = await self._join_use_case.execute(guild_id=guild_id, member_id=member_id)
 
-        if result.code == "voice_connection_failed":
-            error_msg = (result.error_detail or "").lower()
-            if "interpreter shutdown" in error_msg or "cannot schedule new futures" in error_msg:
-                await self._send_bot_inactive_message(interaction)
-                return
+        if result.code == JOIN_RESULT_RUNTIME_SHUTTING_DOWN:
+            await self._send_bot_inactive_message(interaction)
+            return
 
         await interaction.edit_original_response(content=self._join_presenter.build_message(result, locale))
 
@@ -348,8 +352,7 @@ class DiscordCommands:
         except Exception as exc:
             logger.error("[SPEAK] Unexpected error: %s", exc, exc_info=True)
             try:
-                error_msg = str(exc).lower()
-                if "interpreter shutdown" in error_msg or "cannot schedule new futures" in error_msg:
+                if isinstance(exc, RuntimeShuttingDownError):
                     await interaction.edit_original_response(content=self._messages.text("bot.inactive.short", locale))
                 else:
                     await interaction.edit_original_response(content=self._messages.text("error.unexpected", locale))

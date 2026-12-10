@@ -257,6 +257,67 @@ class TestBotQueueWorker:
         assert queue.renew_ttls
         assert all(ttl == 6 for ttl in queue.renew_ttls)
 
+    async def test_worker_keeps_polling_after_a_failed_poll(self):
+        class FlakyQueue(InMemoryAudioQueue):
+            def __init__(self):
+                super().__init__()
+                self.poll_calls = 0
+
+            async def list_guild_ids(self):
+                self.poll_calls += 1
+                if self.poll_calls == 1:
+                    raise ConnectionError("backend outage")
+                return await super().list_guild_ids()
+
+        queue = FlakyQueue()
+        await queue.enqueue(AudioQueueItem(request=TTSRequest(text="after outage", guild_id=1, member_id=10)))
+        processed = asyncio.Event()
+
+        class FakeOrchestrator:
+            async def start_processing_for_item(self, guild_id):
+                if await queue.dequeue(guild_id) is not None:
+                    processed.set()
+                return SpeakTextResult(success=True, code=SPEAK_RESULT_OK, queued=False)
+
+        worker = BotQueueWorker(audio_queue=queue, queue_orchestrator=FakeOrchestrator(), poll_interval_seconds=0.01)
+        await worker.start()
+
+        await asyncio.wait_for(processed.wait(), timeout=1)
+
+        assert worker.is_running()
+        await worker.stop()
+
+    async def test_worker_backs_off_while_polling_fails_and_resets_after_recovery(self, monkeypatch):
+        class OutageQueue(InMemoryAudioQueue):
+            def __init__(self):
+                super().__init__()
+                self.outcomes = [False, False, False, False, True, False]
+
+            async def list_guild_ids(self):
+                if not self.outcomes.pop(0):
+                    raise ConnectionError("backend outage")
+                return []
+
+        queue = OutageQueue()
+        worker = BotQueueWorker(
+            audio_queue=queue,
+            queue_orchestrator=None,
+            poll_interval_seconds=1,
+            max_poll_backoff_seconds=5,
+        )
+        delays: list[float] = []
+
+        async def record_delay(delay):
+            delays.append(delay)
+            if not queue.outcomes:
+                worker._stop_event.set()
+
+        monkeypatch.setattr(asyncio, "sleep", record_delay)
+
+        await worker._run()
+
+        assert delays == [2, 4, 5, 5, 1, 2]
+
 
 class _FakeSpan:
     def set_attribute(self, key, value):

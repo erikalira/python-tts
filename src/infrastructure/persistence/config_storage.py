@@ -2,14 +2,19 @@
 
 import json
 import logging
+import stat
 from abc import ABC, abstractmethod
 from pathlib import Path
 from typing import Any, cast
 
-from src.core.entities import TTSConfig
+from src.core.entities import TTSConfig, clamp_speech_rate
 from src.core.interfaces import IConfigRepository
+from src.infrastructure.persistence.json_files import write_json_atomically
 
 logger = logging.getLogger(__name__)
+
+# Applies to new files only; an existing file keeps its permission bits.
+_NEW_CONFIG_FILE_MODE = 0o644
 
 
 class IConfigStorage(ABC):
@@ -92,7 +97,7 @@ class JSONConfigStorage(IConfigStorage):
             engine=str(data.get("engine", "gtts")),
             language=str(data.get("language", "pt")),
             voice_id=str(data.get("voice_id", "roa/pt-br")),
-            rate=int(data.get("rate", 180)),
+            rate=clamp_speech_rate(int(data.get("rate", 180))),
         )
 
     def load_sync(self, guild_id: int, user_id: int | None = None) -> TTSConfig | None:
@@ -104,7 +109,7 @@ class JSONConfigStorage(IConfigStorage):
             return None
 
         try:
-            with open(config_path) as f:
+            with open(config_path, encoding="utf-8") as f:
                 data = json.load(f)
             if not isinstance(data, dict):
                 raise ValueError("Config root must be an object")
@@ -113,7 +118,9 @@ class JSONConfigStorage(IConfigStorage):
             logger.debug(f"[CONFIG_STORAGE] Loaded config synchronously for guild {guild_id}: {config.engine}")
             return config
 
-        except (json.JSONDecodeError, KeyError) as e:
+        # ValueError covers bad JSON, bad encoding, a non-object root and a
+        # non-numeric rate; int() raises the other two.
+        except (ValueError, TypeError, OverflowError) as e:
             logger.error(f"[CONFIG_STORAGE] Failed to load config for guild {guild_id}: {e}")
             return None
 
@@ -150,8 +157,8 @@ class JSONConfigStorage(IConfigStorage):
                 "rate": config.rate,
             }
 
-            with open(config_path, "w") as f:
-                json.dump(data, f, indent=2)
+            mode = stat.S_IMODE(config_path.stat().st_mode) if config_path.exists() else _NEW_CONFIG_FILE_MODE
+            write_json_atomically(config_path, data, mode=mode)
 
             logger.info(f"[CONFIG_STORAGE] Saved config for guild {guild_id}")
             return True
@@ -344,12 +351,11 @@ class GuildConfigRepository(IConfigRepository):
             return False
 
         try:
-            # Update cache first
-            self.set_config(guild_id, config, user_id=user_id)
-
             success = await self._storage.save(guild_id, config, user_id=user_id)
 
             if success:
+                # Only a persisted value may take effect.
+                self.set_config(guild_id, config, user_id=user_id)
                 if user_id is not None:
                     logger.info("[CONFIG_REPO] Saved config for guild %s user %s", guild_id, user_id)
                 else:
@@ -376,18 +382,10 @@ class GuildConfigRepository(IConfigRepository):
             True if deleted successfully
         """
         try:
-            if user_id is not None:
-                self._user_cache.pop((guild_id, user_id), None)
-            else:
-                self._cache.pop(guild_id, None)
-                user_keys = [key for key in self._user_cache if key[0] == guild_id]
-                for key in user_keys:
-                    self._user_cache.pop(key, None)
-
-            # Delete from storage
             success = await self._storage.delete(guild_id, user_id=user_id)
 
             if success:
+                self._evict_cached(guild_id, user_id)
                 if user_id is not None:
                     logger.info("[CONFIG_REPO] Deleted config for guild %s user %s", guild_id, user_id)
                 else:
@@ -398,6 +396,15 @@ class GuildConfigRepository(IConfigRepository):
         except Exception as e:
             logger.error(f"[CONFIG_REPO] Error deleting config for guild {guild_id}: {e}")
             return False
+
+    def _evict_cached(self, guild_id: int, user_id: int | None) -> None:
+        """Drop one user entry, or the guild entry along with all of its users."""
+        if user_id is not None:
+            self._user_cache.pop((guild_id, user_id), None)
+            return
+        self._cache.pop(guild_id, None)
+        for key in [key for key in self._user_cache if key[0] == guild_id]:
+            self._user_cache.pop(key, None)
 
     def get_effective_scope(self, guild_id: int | None = None, user_id: int | None = None) -> str:
         if guild_id is None:

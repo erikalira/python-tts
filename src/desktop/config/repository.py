@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 from typing import Any
 
+from src.core.entities import clamp_speech_rate
 from src.core.timeouts import DEFAULT_DESKTOP_HTTP_REQUEST_TIMEOUT_SECONDS
 
 from .models import (
@@ -47,7 +48,7 @@ class ConfigurationRepository:
                     engine=self._get_str_value(data, "tts_engine", "TTS_ENGINE", "gtts"),
                     language=self._get_str_value(data, "tts_language", "TTS_LANGUAGE", "pt"),
                     voice_id=self._get_str_value(data, "tts_voice_id", "TTS_VOICE_ID", "roa/pt-br"),
-                    rate=self._get_int_value(data, "tts_rate", "TTS_RATE", 180),
+                    rate=clamp_speech_rate(self._get_int_value(data, "tts_rate", "TTS_RATE", 180)),
                     output_device=self._get_optional_str_value(data, "tts_output_device", "TTS_OUTPUT_DEVICE"),
                 ),
                 discord=DiscordConfig(

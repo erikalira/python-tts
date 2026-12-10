@@ -7,7 +7,7 @@ import logging
 from collections.abc import Callable
 from typing import Any
 
-from src.core.entities import TTSConfig
+from src.core.entities import TTSConfig, clamp_speech_rate
 
 from .config_storage import IConfigStorage
 
@@ -71,7 +71,7 @@ class PostgreSQLConfigStorage(IConfigStorage):
             return None
 
         engine, language, voice_id, rate = row
-        return TTSConfig(engine=engine, language=language, voice_id=voice_id, rate=rate)
+        return TTSConfig(engine=engine, language=language, voice_id=voice_id, rate=clamp_speech_rate(rate))
 
     async def load(self, guild_id: int, user_id: int | None = None) -> TTSConfig | None:
         return self.load_sync(guild_id, user_id=user_id)

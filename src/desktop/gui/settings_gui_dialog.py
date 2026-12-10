@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 from src.application.tts_voice_catalog import TTSCatalog, TTSVoiceOption
+from src.core.entities import MAX_SPEECH_RATE, MIN_SPEECH_RATE
 from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
 
 from ..config.desktop_config import ConfigurationValidator, DesktopAppConfig
@@ -235,7 +236,7 @@ class GUIConfig(ConfigInterface):
         compat.ttk.Label(parent, text="Voice ID:").pack(anchor="w", pady=(0, 5))
         self.voice_id_var = compat.tk.StringVar(value=self.config.tts.voice_id)
         compat.ttk.Entry(parent, textvariable=self.voice_id_var, width=50).pack(fill="x", pady=(0, 10))
-        compat.ttk.Label(parent, text="Speed (50-400):").pack(anchor="w", pady=(0, 5))
+        compat.ttk.Label(parent, text=f"Speed ({MIN_SPEECH_RATE}-{MAX_SPEECH_RATE}):").pack(anchor="w", pady=(0, 5))
         self.rate_var = compat.tk.StringVar(value=str(self.config.tts.rate))
         compat.ttk.Entry(parent, textvariable=self.rate_var, width=50).pack(fill="x", pady=(0, 10))
 

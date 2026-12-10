@@ -13,6 +13,7 @@ from src.core.entities import (
     DEFAULT_FISH_AUDIO_MODEL,
     SUPPORTED_TTS_ENGINES,
     TTSConfig,
+    clamp_speech_rate,
     normalize_fish_audio_reference_id,
 )
 from src.core.timeouts import (
@@ -134,7 +135,7 @@ class Config:
             engine=self._getenv("TTS_ENGINE", "gtts").lower(),
             language=self._getenv("TTS_LANGUAGE", "pt"),
             voice_id=self._getenv("TTS_VOICE_ID", "roa/pt-br").strip(),
-            rate=int(self._getenv("TTS_RATE", "180")),
+            rate=clamp_speech_rate(int(self._getenv("TTS_RATE", "180"))),
         )
         self.config_storage_backend = self._getenv("CONFIG_STORAGE_BACKEND", "json").strip().lower() or "json"
         self.config_storage_dir = self._getenv("CONFIG_STORAGE_DIR", "configs")
