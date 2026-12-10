@@ -154,17 +154,19 @@ class Harness:
         self.item = AudioQueueItem(request=TTSRequest(**fields))
         return await self.orchestrator._process_item(self.item)
 
-    def assert_failed(self, result, *, code, error, otel_engine="configured_default", timeout=False, cleaned=()):
+    def assert_failed(self, result, *, code, error, engine="gtts", timeout=False, cleaned=()):
         assert (result.success, result.code, result.queued) == (False, code, True)
         assert result.item_id == self.item.item_id
+        assert result.engine == engine
         assert result.error_detail == error
         assert self.item.error_message == error
         assert self.queue.updated_statuses == ["processing", "failed"]
-        assert self.telemetry.results == [(False, code, "configured_default")]
+        assert self.telemetry.results == [(False, code, engine)]
         guild_id = self.item.request.guild_id
-        assert self.otel.processed == [(guild_id, otel_engine, code, False, timeout)]
+        assert self.otel.processed == [(guild_id, engine, code, False, timeout)]
         assert self.otel.latencies == []
         span = self.otel.spans["tts_queue.process_item"]
+        assert span.attributes["engine"] == engine
         assert span.attributes["result_code"] == code
         assert span.attributes["timeout_flag"] is timeout
         assert self.cleanup.cleaned_paths == list(cleaned)
@@ -209,8 +211,7 @@ class TestProcessItemExits:
         harness.assert_failed(
             result,
             code="generation_timeout",
-            error="Tempo limite excedido durante geracao do audio",
-            otel_engine="gtts",
+            error="Audio generation timed out",
             timeout=True,
         )
         assert harness.otel.errors == []
@@ -232,8 +233,7 @@ class TestProcessItemExits:
         harness.assert_failed(
             result,
             code="playback_timeout",
-            error="Tempo limite excedido durante reproducao",
-            otel_engine="gtts",
+            error="Audio playback timed out",
             timeout=True,
             cleaned=[AUDIO_PATH],
         )
@@ -248,7 +248,8 @@ class TestProcessItemExits:
         assert result.item_id == harness.item.item_id
         assert result.error_detail is None
         assert harness.queue.updated_statuses == ["processing", "completed"]
-        assert harness.telemetry.results == [(True, "ok", "configured_default")]
+        assert result.engine == "gtts"
+        assert harness.telemetry.results == [(True, "ok", "gtts")]
         assert harness.otel.processed == [(GUILD_ID, "gtts", "ok", True, False)]
         assert harness.otel.latencies == [(GUILD_ID, "gtts")]
         span = harness.otel.spans["tts_queue.process_item"]
@@ -265,8 +266,22 @@ class TestProcessItemExits:
 
         await harness.process()
 
-        assert harness.telemetry.results == [(True, "ok", "configured_default")]
+        assert harness.telemetry.results == [(True, "ok", "pyttsx3")]
         assert harness.otel.processed == [(GUILD_ID, "pyttsx3", "ok", True, False)]
+
+    async def test_engine_label_is_unresolved_when_the_config_cannot_be_read(self):
+        class UnreadableConfigRepository(MockConfigRepository):
+            async def load_config_async(self, guild_id=None, user_id=None):
+                raise OSError("storage down")
+
+            async def get_config_async(self, guild_id=None, user_id=None):
+                raise OSError("storage down")
+
+        harness = Harness(config_repository=UnreadableConfigRepository())
+
+        result = await harness.process()
+
+        harness.assert_failed(result, code="unknown_error", error="storage down", engine="unresolved")
 
     async def test_engine_labels_with_a_request_override(self):
         harness = Harness(engine=FailingEngine(ValueError("boom")))

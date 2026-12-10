@@ -12,7 +12,7 @@ import aiohttp
 import pyttsx3
 from gtts import gTTS
 
-from src.core.entities import DEFAULT_FISH_AUDIO_MODEL, AudioFile, TTSConfig
+from src.core.entities import DEFAULT_FISH_AUDIO_MODEL, AudioFile, TTSConfig, TTSEngineName
 from src.core.interfaces import ITTSEngine
 from src.infrastructure.tts.pyttsx3_support import Pyttsx3EngineLike, configure_pyttsx3_engine
 
@@ -445,13 +445,13 @@ class TTSEngineFactory:
             ValueError: If engine type is unknown
             FishAudioError: If ``fish-audio`` is selected without a credential
         """
-        if config.engine == "gtts":
+        if config.engine == TTSEngineName.GTTS:
             return GTTSEngine()
-        if config.engine == "pyttsx3":
+        if config.engine == TTSEngineName.PYTTSX3:
             return Pyttsx3Engine()
-        if config.engine == "edge-tts":
+        if config.engine == TTSEngineName.EDGE_TTS:
             return EdgeTTSEngine()
-        if config.engine == "fish-audio":
+        if config.engine == TTSEngineName.FISH_AUDIO:
             if fish_audio is None:
                 raise FishAudioError("Fish Audio API key is not configured; set FISH_AUDIO")
             return FishAudioEngine(fish_audio)

@@ -50,7 +50,7 @@ Stream notifications (bot runtime only) add these components:
 - `src/infrastructure/persistence/stream_notifications.py`: JSON and PostgreSQL repositories
 - `src/presentation/discord_stream_announcer.py`: Discord announcer (lives in presentation because it renders
   localized text through `discord_i18n`)
-- `src/presentation/discord_command_handlers.py`: `/streams` handler
+- `src/presentation/discord_streams_handler.py`: `/streams` handler
 - `src/bot_runtime/stream_poller.py`: interval loop started and stopped by the container
 
 See [RUNTIME_FLOWS.md](RUNTIME_FLOWS.md) for the poll cycle and announcement lifecycle.

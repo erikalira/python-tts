@@ -6,7 +6,12 @@ import logging
 
 from aiohttp import web
 
-from src.application.dto import BotSpeakRequestDTO, SpeakTextInputDTO, VoiceContextQueryDTO
+from src.application.dto import (
+    SPEAK_TIMEOUT_RESULT_CODES,
+    BotSpeakRequestDTO,
+    SpeakTextInputDTO,
+    VoiceContextQueryDTO,
+)
 from src.application.rate_limiting import RateLimiter, RateLimitRequest, RateLimitResult
 from src.application.runtime_telemetry import NullRuntimeSpanContext, RuntimeTelemetry
 from src.application.tts_config_validation import TTSSettingsError, validate_tts_settings
@@ -73,7 +78,7 @@ class SpeakController:
         self._otel_runtime = otel_runtime
 
     async def handle(self, request: web.Request) -> web.Response:
-        headers = getattr(request, "headers", {}) or {}
+        headers = request.headers
         with (
             self._otel_runtime.start_http_span(
                 "http.speak",
@@ -89,8 +94,7 @@ class SpeakController:
                 span.set_attribute("result_code", "unauthorized")
                 return web.Response(text="unauthorized", status=401)
 
-            content_type = getattr(request, "content_type", "application/json") or ""
-            if isinstance(content_type, str) and content_type != "application/json":
+            if request.content_type != "application/json":
                 span.set_attribute("result_code", "unsupported_media_type")
                 return web.Response(text="unsupported media type", status=415)
 
@@ -131,7 +135,7 @@ class SpeakController:
                 )
 
             try:
-                config_override = self._parse_config_override(data, guild_id, self._parse_int(member_id_value))
+                config_override = await self._parse_config_override(data, guild_id, self._parse_int(member_id_value))
             except ConfigOverrideError as exc:
                 logger.warning("Rejected config override on /speak: %s", exc.public_message)
                 span.set_attribute("result_code", "invalid_config_override")
@@ -144,10 +148,6 @@ class SpeakController:
                 config_override=config_override,
             )
             span.set_attribute("guild_id", str(guild_id) if guild_id is not None else "unknown")
-            span.set_attribute(
-                "engine",
-                config_override.engine if config_override is not None else "configured_default",
-            )
             tts_request = SpeakTextInputDTO(
                 text=request_dto.text,
                 channel_id=request_dto.channel_id,
@@ -158,7 +158,9 @@ class SpeakController:
             )
             result = await self._speak_use_case.execute(tts_request)
             span.set_attribute("result_code", result.code)
-            span.set_attribute("timeout_flag", result.code in {"generation_timeout", "playback_timeout"})
+            span.set_attribute("timeout_flag", result.code in SPEAK_TIMEOUT_RESULT_CODES)
+            if result.engine is not None:
+                span.set_attribute("engine", result.engine)
             return web.Response(
                 text=self._presenter.build_message(result),
                 status=self._presenter.get_status_code(result),
@@ -223,7 +225,7 @@ class SpeakController:
             return value
         return ""
 
-    def _parse_config_override(
+    async def _parse_config_override(
         self,
         data: dict,
         guild_id: int | None = None,
@@ -241,7 +243,7 @@ class SpeakController:
         if engine is None and language is None and voice_id is None and rate is None:
             return None
 
-        base_config = self._get_base_config(guild_id, member_id)
+        base_config = await self._get_base_config(guild_id, member_id)
         # None for an absent or non-numeric rate, which keeps the base one.
         requested_rate = self._parse_int(rate)
 
@@ -265,10 +267,10 @@ class SpeakController:
             output_device=base_config.output_device,
         )
 
-    def _get_base_config(self, guild_id: int | None, member_id: int | None = None) -> TTSConfig:
+    async def _get_base_config(self, guild_id: int | None, member_id: int | None = None) -> TTSConfig:
         if self._config_repository is None:
             return TTSConfig()
-        return self._config_repository.get_config(guild_id, user_id=member_id)
+        return await self._config_repository.get_config_async(guild_id, user_id=member_id)
 
 
 class VoiceContextController:

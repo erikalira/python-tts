@@ -53,6 +53,10 @@ class DesktopTTSBotClient(Protocol):
         """Return whether the bot client can send requests."""
         ...
 
+    def has_transport(self) -> bool:
+        """Return whether the HTTP transport dependency is installed."""
+        ...
+
     def build_request(self, text: str) -> BotSpeakRequestDTO:
         """Build the bot speak request for text."""
         ...
@@ -207,10 +211,7 @@ class DesktopAppTTSService:
 
     def has_transport(self) -> bool:
         """Return whether the bot client transport dependency is installed."""
-        requests_installed = getattr(self._bot_client, "has_transport", lambda: None)()
-        if requests_installed is None:
-            return self._bot_client.is_available()
-        return requests_installed
+        return self._bot_client.has_transport()
 
     def has_bot_url(self) -> bool:
         """Return whether a Discord bot URL is configured."""

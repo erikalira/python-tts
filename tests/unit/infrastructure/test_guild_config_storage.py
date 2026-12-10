@@ -44,6 +44,7 @@ def test_update_config_async_preserves_persisted_fields_after_cache_miss(tmp_pat
 
     assert result == ConfigureTTSResult(
         success=True,
+        code="ok",
         guild_id=456,
         config=TTSConfigurationData(
             engine="pyttsx3",
@@ -193,7 +194,7 @@ def test_failed_delete_keeps_the_stored_config_in_effect(tmp_path, failure, user
 
     assert deleted is False
     assert repo.get_config(123, user_id=user_id) == STORED
-    assert repo.get_effective_scope(123, user_id=user_id) == ("user" if user_id else "guild")
+    assert asyncio.run(repo.get_effective_scope_async(123, user_id=user_id)) == ("user" if user_id else "guild")
 
 
 def test_interrupted_save_leaves_the_previous_file_intact(tmp_path, monkeypatch):
@@ -244,4 +245,4 @@ def test_malformed_config_file_falls_back_to_the_default(tmp_path, content):
     repo = GuildConfigRepository(default_config=DEFAULT, storage=JSONConfigStorage(storage_dir=str(tmp_path)))
 
     assert repo.get_config(123) == DEFAULT
-    assert repo.get_effective_scope(123) == "default"
+    assert asyncio.run(repo.get_effective_scope_async(123)) == "default"

@@ -302,13 +302,13 @@ class TestTTSQueueOrchestrator:
                 "item_id": item.item_id,
                 "success": False,
                 "code": SPEAK_RESULT_VOICE_CHANNEL_NOT_FOUND,
-                "engine": "configured_default",
+                "engine": "gtts",
             }
         ]
         assert otel_runtime.processed_items == [
             {
                 "guild_id": 789012,
-                "engine": "configured_default",
+                "engine": "gtts",
                 "result_code": SPEAK_RESULT_VOICE_CHANNEL_NOT_FOUND,
                 "success": False,
                 "timeout_flag": False,
@@ -422,7 +422,7 @@ class TestTTSQueueOrchestrator:
                 "item_id": item.item_id,
                 "success": False,
                 "code": SPEAK_RESULT_GENERATION_TIMEOUT,
-                "engine": "configured_default",
+                "engine": "gtts",
             }
         ]
 

@@ -91,10 +91,49 @@ class DummyWidget:
     def add(self, *_args, **_kwargs):
         return None
 
+    def bind(self, *_args, **_kwargs):
+        return None
+
+    def configure(self, **_kwargs):
+        return None
+
+    def set(self, *_args):
+        return None
+
+    def select(self):
+        return ""
+
+    def update_idletasks(self):
+        return None
+
+    def focus_set(self):
+        return None
+
+    def winfo_manager(self):
+        return "pack"
+
+    def pack_forget(self):
+        return None
+
+
+class DummyCanvas(DummyWidget):
+    def yview(self, *_args):
+        return None
+
+    def create_window(self, *_args, **_kwargs):
+        return 1
+
+    def bbox(self, *_args):
+        return None
+
+    def winfo_height(self):
+        return 0
+
 
 def build_fake_tk_module():
     return SimpleNamespace(
         Tk=DummyRoot,
+        Canvas=DummyCanvas,
         StringVar=lambda value="": DummyVar(value),
         BooleanVar=lambda value=False: DummyVar(value),
         BOTH="both",

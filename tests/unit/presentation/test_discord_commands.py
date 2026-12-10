@@ -29,8 +29,14 @@ from src.presentation.discord_i18n import (
     supported_locales,
     supported_message_locales,
 )
+from src.presentation.discord_presenters import DiscordConfigPresenter
 
 FISH_REFERENCE_ID = "0123456789abcdef0123456789abcdef"
+
+
+def _response_mock() -> AsyncMock:
+    """`InteractionResponse`: awaitable replies, but `is_done` is synchronous."""
+    return AsyncMock(is_done=Mock(return_value=False))
 
 
 class FakeInterfaceLanguagePreferenceRepository:
@@ -117,8 +123,8 @@ class TestDiscordCommands:
     def test_initialization(self, commands_instance):
         """Test DiscordCommands initialization."""
         assert commands_instance._tree is not None
-        assert commands_instance._speak_use_case is not None
-        assert commands_instance._config_use_case is not None
+        assert commands_instance._speak_handler is not None
+        assert commands_instance._config_handler is not None
         assert commands_instance._join_use_case is not None
         assert commands_instance._leave_use_case is not None
 
@@ -134,7 +140,7 @@ class TestDiscordCommands:
         interaction.guild_locale = discord.Locale.american_english
         interaction.guild = Mock()
         interaction.guild.id = 12345
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         async def record_defer(*args, **kwargs):
@@ -164,7 +170,7 @@ class TestDiscordCommands:
         interaction.guild_locale = discord.Locale.brazil_portuguese
         interaction.guild = Mock()
         interaction.guild.id = 12345
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         async def record_defer(*args, **kwargs):
@@ -187,7 +193,7 @@ class TestDiscordCommands:
         interaction.user.guild_permissions = Mock(manage_guild=False)
         interaction.guild = Mock()
         interaction.guild.id = 12345
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         await commands_instance._handle_server_language(interaction, "pt-BR")
@@ -210,7 +216,7 @@ class TestDiscordCommands:
         interaction.guild_locale = discord.Locale.american_english
         interaction.guild = Mock()
         interaction.guild.id = 12345
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         async def record_defer(*args, **kwargs):
@@ -259,7 +265,7 @@ class TestDiscordCommands:
     @pytest.mark.asyncio
     async def test_handle_speak_command_success(self, commands_instance, mock_tts_engine, mock_channel_repository):
         """Test successful /speak command."""
-        commands_instance._speak_use_case.execute = AsyncMock(
+        commands_instance._speak_handler._speak_use_case.execute = AsyncMock(
             return_value=SpeakTextResult(success=True, code="ok", queued=False)
         )
 
@@ -268,7 +274,7 @@ class TestDiscordCommands:
         interaction.user.id = 11111
         interaction.guild = Mock()
         interaction.guild.id = 67890
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.delete_original_response = AsyncMock()
 
         await commands_instance._handle_speak(interaction, "Test message")
@@ -278,7 +284,7 @@ class TestDiscordCommands:
 
     @pytest.mark.asyncio
     async def test_handle_speak_hides_response_when_result_starts_immediately(self, commands_instance):
-        commands_instance._speak_use_case.execute = AsyncMock(
+        commands_instance._speak_handler._speak_use_case.execute = AsyncMock(
             return_value=SpeakTextResult(
                 success=True,
                 code="queued",
@@ -295,7 +301,7 @@ class TestDiscordCommands:
         interaction.user.name = "User"
         interaction.guild = Mock()
         interaction.guild.id = 67890
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.delete_original_response = AsyncMock()
         interaction.edit_original_response = AsyncMock()
 
@@ -307,7 +313,7 @@ class TestDiscordCommands:
 
     @pytest.mark.asyncio
     async def test_handle_speak_keeps_queue_message_when_there_is_backlog(self, commands_instance):
-        commands_instance._speak_use_case.execute = AsyncMock(
+        commands_instance._speak_handler._speak_use_case.execute = AsyncMock(
             return_value=SpeakTextResult(
                 success=True,
                 code="queued",
@@ -324,7 +330,7 @@ class TestDiscordCommands:
         interaction.user.name = "User"
         interaction.guild = Mock()
         interaction.guild.id = 67890
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.delete_original_response = AsyncMock()
         interaction.edit_original_response = AsyncMock()
 
@@ -341,7 +347,7 @@ class TestDiscordCommands:
     async def test_handle_speak_missing_dependencies(self, commands_instance):
         """Test /speak when dependencies are missing."""
         interaction = Mock()
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         commands_instance._voice_runtime_availability.get_status.return_value = VoiceRuntimeStatus(
@@ -356,10 +362,10 @@ class TestDiscordCommands:
 
     @pytest.mark.asyncio
     async def test_handle_speak_rate_limits_by_guild_and_user(self, commands_instance):
-        commands_instance._rate_limiter = InMemoryRateLimiter(clock=lambda: 100.0)
-        commands_instance._rate_limit_max_requests = 1
-        commands_instance._rate_limit_window_seconds = 10
-        commands_instance._speak_use_case.execute = AsyncMock(
+        commands_instance._speak_handler._rate_limiter = InMemoryRateLimiter(clock=lambda: 100.0)
+        commands_instance._speak_handler._rate_limit_max_requests = 1
+        commands_instance._speak_handler._rate_limit_window_seconds = 10
+        commands_instance._speak_handler._speak_use_case.execute = AsyncMock(
             return_value=SpeakTextResult(success=True, code="ok", queued=False)
         )
 
@@ -370,28 +376,29 @@ class TestDiscordCommands:
         interaction.user.name = "User"
         interaction.guild = Mock()
         interaction.guild.id = 67890
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.delete_original_response = AsyncMock()
         interaction.edit_original_response = AsyncMock()
 
         await commands_instance._handle_speak(interaction, "Test message")
         await commands_instance._handle_speak(interaction, "Test message")
 
-        assert commands_instance._speak_use_case.execute.await_count == 1
+        assert commands_instance._speak_handler._speak_use_case.execute.await_count == 1
         assert interaction.edit_original_response.await_count == 1
         content = interaction.edit_original_response.await_args.kwargs["content"].lower()
         assert "requests" in content
 
     @pytest.mark.asyncio
     async def test_handle_speak_ignores_expired_interaction_before_defer(self, commands_instance):
-        commands_instance._speak_use_case.execute = AsyncMock()
+        commands_instance._speak_handler._speak_use_case.execute = AsyncMock()
         interaction = Mock()
         interaction.user = Mock()
         interaction.user.id = 11111
         interaction.user.name = "User"
         interaction.guild = Mock()
         interaction.guild.id = 67890
-        interaction.response = AsyncMock()
+        interaction.created_at = discord.utils.utcnow()
+        interaction.response = _response_mock()
         interaction.response.defer = AsyncMock(
             side_effect=discord.NotFound(Mock(), {"code": 10062, "message": "Unknown interaction"})
         )
@@ -400,18 +407,19 @@ class TestDiscordCommands:
         await commands_instance._handle_speak(interaction, "Test")
 
         interaction.response.defer.assert_awaited_once()
-        commands_instance._speak_use_case.execute.assert_not_awaited()
+        commands_instance._speak_handler._speak_use_case.execute.assert_not_awaited()
         interaction.edit_original_response.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_handle_speak_ignores_already_acknowledged_interaction_before_defer(self, commands_instance):
-        commands_instance._speak_use_case.execute = AsyncMock()
+        commands_instance._speak_handler._speak_use_case.execute = AsyncMock()
         interaction = Mock()
         interaction.user = Mock()
         interaction.user.id = 11111
         interaction.user.name = "User"
         interaction.guild = Mock()
         interaction.guild.id = 67890
+        interaction.created_at = discord.utils.utcnow()
         interaction.response = Mock()
         interaction.response.is_done = Mock(return_value=False)
         interaction.response.defer = AsyncMock(
@@ -425,13 +433,13 @@ class TestDiscordCommands:
         await commands_instance._handle_speak(interaction, "Test")
 
         interaction.response.defer.assert_awaited_once()
-        commands_instance._speak_use_case.execute.assert_not_awaited()
+        commands_instance._speak_handler._speak_use_case.execute.assert_not_awaited()
         interaction.edit_original_response.assert_not_called()
 
     @pytest.mark.asyncio
     async def test_handle_speak_failure(self, commands_instance):
         """Test /speak command failure."""
-        commands_instance._speak_use_case.execute = AsyncMock(
+        commands_instance._speak_handler._speak_use_case.execute = AsyncMock(
             return_value=SpeakTextResult(success=False, code="unknown_error", queued=False)
         )
 
@@ -440,7 +448,7 @@ class TestDiscordCommands:
         interaction.user.id = 11111
         interaction.guild = Mock()
         interaction.guild.id = 67890
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         await commands_instance._handle_speak(interaction, "Test")
@@ -449,7 +457,7 @@ class TestDiscordCommands:
 
     @pytest.mark.asyncio
     async def test_handle_speak_with_voice_override_passes_request_config(self, commands_instance):
-        commands_instance._speak_use_case.execute = AsyncMock(
+        commands_instance._speak_handler._speak_use_case.execute = AsyncMock(
             return_value=SpeakTextResult(success=True, code="ok", queued=False)
         )
 
@@ -459,12 +467,12 @@ class TestDiscordCommands:
         interaction.user.name = "User"
         interaction.guild = Mock()
         interaction.guild.id = 67890
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.delete_original_response = AsyncMock()
 
         await commands_instance._handle_speak(interaction, "Test message", "edge-tts:pt-br-francisca")
 
-        request = commands_instance._speak_use_case.execute.await_args.args[0]
+        request = commands_instance._speak_handler._speak_use_case.execute.await_args.args[0]
         assert request.config_override is not None
         assert request.config_override.engine == "edge-tts"
         assert request.config_override.voice_id == "pt-BR-FranciscaNeural"
@@ -472,7 +480,7 @@ class TestDiscordCommands:
     @pytest.mark.asyncio
     async def test_handle_speak_shutdown_fallback_ignores_non_http_send_errors(self, commands_instance):
         """Test /speak suppresses non-HTTP interaction update failures during shutdown."""
-        commands_instance._speak_use_case.execute = AsyncMock(side_effect=RuntimeShuttingDownError("closing"))
+        commands_instance._speak_handler._speak_use_case.execute = AsyncMock(side_effect=RuntimeShuttingDownError("closing"))
 
         interaction = Mock()
         interaction.user = Mock()
@@ -480,7 +488,7 @@ class TestDiscordCommands:
         interaction.user.name = "TestUser"
         interaction.guild = Mock()
         interaction.guild.id = 67890
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock(
             side_effect=RuntimeError("cannot schedule new futures after interpreter shutdown")
         )
@@ -502,7 +510,7 @@ class TestDiscordCommands:
         interaction.guild = Mock()
         interaction.guild.id = 67890
         interaction.guild.name = "Test Guild"
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
 
         await commands_instance._handle_config(interaction, None)
 
@@ -519,7 +527,7 @@ class TestDiscordCommands:
         interaction.guild = Mock()
         interaction.guild.id = 67890
         interaction.guild.name = "Test Guild"
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         await commands_instance._handle_config(interaction, "pyttsx3:david")
@@ -541,18 +549,18 @@ class TestDiscordCommands:
         interaction.guild = Mock()
         interaction.guild.id = 67890
         interaction.guild.name = "Test Guild"
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         # Mock update to fail
-        commands_instance._config_use_case.update_config_async = AsyncMock(
-            return_value=ConfigureTTSResult(success=False, message="Config error")
+        commands_instance._config_handler._config_use_case.update_config_async = AsyncMock(
+            return_value=ConfigureTTSResult(success=False, code="save_failed")
         )
 
-        await commands_instance._handle_config(interaction, "invalid")
+        await commands_instance._handle_config(interaction, "pyttsx3:david")
 
         interaction.response.defer.assert_called_once()
-        interaction.edit_original_response.assert_called_once()
+        interaction.edit_original_response.assert_called_once_with(content="❌ Failed to save configuration")
 
     @pytest.mark.asyncio
     async def test_handle_server_config_requires_manage_guild(self, commands_instance):
@@ -563,7 +571,7 @@ class TestDiscordCommands:
         interaction.guild = Mock()
         interaction.guild.id = 67890
         interaction.guild.name = "Test Guild"
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
 
         await commands_instance._handle_server_config(interaction, None)
 
@@ -579,7 +587,7 @@ class TestDiscordCommands:
         interaction.guild = Mock()
         interaction.guild.id = 67890
         interaction.guild.name = "Test Guild"
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         await commands_instance._handle_server_config(interaction, "pyttsx3:david")
@@ -593,7 +601,7 @@ class TestDiscordCommands:
 
     @pytest.mark.asyncio
     async def test_handle_config_reset(self, commands_instance, mock_config_repository):
-        await commands_instance._config_use_case.update_config_async(
+        await commands_instance._config_handler._config_use_case.update_config_async(
             guild_id=67890,
             user_id=67890,
             voice_id="Maria",
@@ -605,7 +613,7 @@ class TestDiscordCommands:
         interaction.guild = Mock()
         interaction.guild.id = 67890
         interaction.guild.name = "Test Guild"
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         await commands_instance._handle_config_reset(interaction)
@@ -615,7 +623,7 @@ class TestDiscordCommands:
 
     @pytest.mark.asyncio
     async def test_handle_server_config_reset(self, commands_instance):
-        await commands_instance._config_use_case.update_config_async(
+        await commands_instance._config_handler._config_use_case.update_config_async(
             guild_id=67890,
             voice_id="David",
         )
@@ -627,7 +635,7 @@ class TestDiscordCommands:
         interaction.guild = Mock()
         interaction.guild.id = 67890
         interaction.guild.name = "Test Guild"
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         await commands_instance._handle_server_config_reset(interaction)
@@ -646,7 +654,7 @@ class TestDiscordCommands:
         interaction.user.id = 123
         interaction.guild = Mock()
         interaction.guild.id = 456
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         await commands_instance._handle_join(interaction)
@@ -664,7 +672,7 @@ class TestDiscordCommands:
         interaction = Mock()
         interaction.user.id = 123
         interaction.guild.id = 456
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         await commands_instance._handle_join(interaction)
@@ -676,7 +684,7 @@ class TestDiscordCommands:
     async def test_handle_join_missing_pynacl(self, commands_instance):
         """Test /join when PyNaCl is missing."""
         interaction = Mock()
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
 
         commands_instance._voice_runtime_availability.get_status.return_value = VoiceRuntimeStatus(
             ffmpeg_available=False,
@@ -700,7 +708,7 @@ class TestDiscordCommands:
         interaction.user.id = 123
         interaction.guild = Mock()
         interaction.guild.id = 456
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
 
         await commands_instance._handle_join(interaction)
@@ -717,7 +725,7 @@ class TestDiscordCommands:
         interaction = Mock()
         interaction.guild = Mock()
         interaction.guild.id = 67890
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
 
         await commands_instance._handle_leave(interaction)
 
@@ -732,7 +740,7 @@ class TestDiscordCommands:
         interaction = Mock()
         interaction.guild = Mock()
         interaction.guild.id = 67890
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
 
         await commands_instance._handle_leave(interaction)
 
@@ -742,7 +750,7 @@ class TestDiscordCommands:
     async def test_handle_about(self, commands_instance):
         """Test /about command."""
         interaction = Mock()
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
 
         await commands_instance._handle_about(interaction)
 
@@ -771,6 +779,7 @@ class TestDiscordCommands:
     def test_config_embed_warns_when_pyttsx3_voice_is_missing(self, commands_instance):
         result = ConfigureTTSResult(
             success=True,
+            code="ok",
             guild_id=67890,
             config=type("Cfg", (), {"engine": "pyttsx3", "language": "en", "voice_id": "UnknownVoice", "rate": 180})(),
         )
@@ -783,6 +792,7 @@ class TestDiscordCommands:
     def test_config_embed_describes_edge_tts_voice(self, commands_instance):
         result = ConfigureTTSResult(
             success=True,
+            code="ok",
             guild_id=67890,
             config=type(
                 "Cfg", (), {"engine": "edge-tts", "language": "pt-BR", "voice_id": "pt-BR-FranciscaNeural", "rate": 180}
@@ -809,7 +819,7 @@ class TestDiscordCommands:
         interaction.guild = Mock()
         interaction.guild.id = guild_id
         interaction.guild.name = "Test Guild"
-        interaction.response = AsyncMock()
+        interaction.response = _response_mock()
         interaction.edit_original_response = AsyncMock()
         return interaction
 
@@ -946,6 +956,7 @@ class TestDiscordCommands:
     def test_config_embed_describes_a_fish_voice_and_warns_about_retention(self, commands_instance):
         result = ConfigureTTSResult(
             success=True,
+            code="ok",
             guild_id=67890,
             config=type(
                 "Cfg",
@@ -964,6 +975,27 @@ class TestDiscordCommands:
 
 
 class TestDiscordI18n:
+    @pytest.mark.parametrize(
+        ("code", "expected"),
+        [
+            ("missing_guild_id", "ID do servidor"),
+            ("unsupported_engine", "'gtts', 'pyttsx3', 'edge-tts', 'fish-audio'"),
+            ("invalid_fish_audio_voice_id", "voice_id inválido"),
+            ("rate_out_of_range", "entre 50 e 300"),
+            ("save_failed", "Falha ao salvar"),
+            ("reset_failed", "Falha ao resetar"),
+        ],
+    )
+    def test_config_errors_are_localized(self, code, expected):
+        result = ConfigureTTSResult(success=False, code=code)
+        presenter = DiscordConfigPresenter()
+
+        portuguese = presenter.build_error_message(result, "pt-BR")
+
+        assert portuguese.startswith("❌ ")
+        assert expected in portuguese
+        assert portuguese != presenter.build_error_message(result, "en-US")
+
     def test_message_catalog_has_same_keys_for_all_supported_locales(self):
         catalogs = supported_message_locales()
         expected_keys = set(catalogs["en-US"])

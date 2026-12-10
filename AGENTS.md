@@ -90,7 +90,6 @@ and .github/agents/ are copies the next add overwrites.
 <!-- agent-team-config:specialists:end -->
 
 <!-- agent-team-config:complements:start -->
-
 # Project tools
 
 This project uses the optional tools below. Each is a third-party program the
@@ -101,8 +100,7 @@ project installed; canonkit wrote only this block.
   Read graphify-out/GRAPH_REPORT.md or use `graphify query "<question>"` before broad file scans; the graph is evidence, while module boundaries stay Archie's call.
 - **openspec** — OpenSpec holds durable change state (normally openspec/changes/ and openspec/specs/); CanonKit governs risk, owners and reviews; Graphify supplies code evidence.
   Keep scope, acceptance criteria, decisions and progress in the selected change's existing artifacts, not a parallel PRD, implementation plan or spec.
-  Use the orchestrate skill's OpenSpec change lifecycle: LOW stays inline; MEDIUM/HIGH require acceptance, applicable reviews and Spencer's drift check before sync/archive.
+  Use the orchestrate skill's OpenSpec change lifecycle, which also asks before opening a change for qualifying MEDIUM/HIGH work: LOW stays inline; MEDIUM/HIGH require acceptance, applicable reviews and Spencer's drift check before sync/archive.
 
 Managed by canonkit: `npx canonkit tool add|remove <name>` changes this list.
-
 <!-- agent-team-config:complements:end -->

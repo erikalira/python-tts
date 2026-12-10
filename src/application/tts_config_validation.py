@@ -5,7 +5,12 @@ from __future__ import annotations
 from dataclasses import dataclass
 from enum import StrEnum
 
-from src.core.entities import SUPPORTED_TTS_ENGINES, is_supported_speech_rate, normalize_fish_audio_reference_id
+from src.core.entities import (
+    SUPPORTED_TTS_ENGINES,
+    TTSEngineName,
+    is_supported_speech_rate,
+    normalize_fish_audio_reference_id,
+)
 
 
 class TTSSettingsError(StrEnum):
@@ -48,7 +53,7 @@ def validate_tts_settings(
 
     if require_supported_engine and canonical_engine not in SUPPORTED_TTS_ENGINES:
         return rejected(TTSSettingsError.UNSUPPORTED_ENGINE)
-    if canonical_engine == "fish-audio":
+    if canonical_engine == TTSEngineName.FISH_AUDIO:
         normalized_voice_id = normalize_fish_audio_reference_id(voice_id)
         if normalized_voice_id is None:
             return rejected(TTSSettingsError.INVALID_FISH_AUDIO_VOICE_ID)

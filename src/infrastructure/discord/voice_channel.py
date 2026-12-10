@@ -8,7 +8,6 @@ from typing import Any, cast
 
 import discord
 
-from src.application.dto import DiscordVoiceChannelCacheStatsDTO
 from src.core.entities import AudioFile
 from src.core.errors import RuntimeShuttingDownError, VoiceConnectionError, VoicePermissionError
 from src.core.interfaces import IVoiceChannel, IVoiceChannelRepository
@@ -48,6 +47,7 @@ class DiscordVoiceChannel(IVoiceChannel):
         self._disconnect_task: asyncio.Task | None = None
         self._last_activity: float = 0
         self._connection_lock = asyncio.Lock()
+        self._active_playbacks = 0
         self._connection_timeout_seconds = connection_timeout_seconds
         self._playback_timeout_seconds = playback_timeout_seconds
         self._idle_disconnect_timeout_seconds = idle_disconnect_timeout_seconds
@@ -138,12 +138,23 @@ class DiscordVoiceChannel(IVoiceChannel):
             await voice_client.disconnect(force=False)
         self._voice_client = None
 
+    def is_in_use(self) -> bool:
+        """Return whether a connection or playback is in progress."""
+        return self._connection_lock.locked() or self._active_playbacks > 0
+
     async def play_audio(self, audio: AudioFile) -> None:
         """Play audio in the voice channel with resilient connection handling.
 
         Args:
             audio: AudioFile to play
         """
+        self._active_playbacks += 1
+        try:
+            await self._play_audio(audio)
+        finally:
+            self._active_playbacks -= 1
+
+    async def _play_audio(self, audio: AudioFile) -> None:
         play_audio_started_at = time.perf_counter()
 
         # Check and fix connection if needed
@@ -290,8 +301,6 @@ class DiscordVoiceChannel(IVoiceChannel):
 
     def _schedule_disconnect(self) -> None:
         """Schedule automatic disconnect after idle timeout."""
-        import time
-
         self._last_activity = time.time()
 
         # Cancel existing timer if any
@@ -360,7 +369,6 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
         self._connection_timeout_seconds = connection_timeout_seconds
         self._playback_timeout_seconds = playback_timeout_seconds
         self._idle_disconnect_timeout_seconds = idle_disconnect_timeout_seconds
-        self._member_cache: dict[int, DiscordVoiceChannel] = {}
         # Cache to reuse same instance per channel (critical for timer management)
         self._channel_instances: dict[int, DiscordVoiceChannel] = {}
         # Track when instances were last used for cleanup
@@ -385,10 +393,6 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
             IVoiceChannel if bot is connected, None otherwise
         """
         try:
-            import time
-
-            now = time.time()
-
             for guild in self._client.guilds:
                 voice_client = cast(Any, guild.voice_client)
                 if voice_client and voice_client.is_connected():
@@ -397,14 +401,10 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
                         logger.debug(
                             f"[VOICE_REPO] Found connected channel: {channel.name} in guild {guild.name} (id={guild.id})"
                         )
-                        # Reuse existing instance if available
-                        if channel.id not in self._channel_instances:
-                            self._channel_instances[channel.id] = self._create_channel_instance(channel)
-                        # Update last used timestamp
-                        self._instance_last_used[channel.id] = now
+                        instance = self._instance_for(channel)
                         # Clean up stale instances periodically
-                        self._cleanup_stale_instances(now)
-                        return self._channel_instances[channel.id]
+                        self._cleanup_stale_instances(time.time())
+                        return instance
         except Exception as e:
             logger.error(f"[VOICE_REPO] Error finding connected channel: {e}", exc_info=True)
 
@@ -421,10 +421,6 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
         Returns:
             IVoiceChannel if found, None otherwise
         """
-        import time
-
-        now = time.time()
-
         try:
             # Search all guilds
             for guild in self._client.guilds:
@@ -434,14 +430,10 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
                             logger.debug(
                                 f"[VOICE_REPO] Found member {member_id} in channel {vc.name} (guild={guild.id})"
                             )
-                            # Reuse existing instance if available to preserve timer state
-                            if vc.id not in self._channel_instances:
-                                self._channel_instances[vc.id] = self._create_channel_instance(vc)
-                            # Update last used timestamp
-                            self._instance_last_used[vc.id] = now
+                            instance = self._instance_for(vc)
                             # Clean up stale instances
-                            self._cleanup_stale_instances(now)
-                            return self._channel_instances[vc.id]
+                            self._cleanup_stale_instances(time.time())
+                            return instance
         except Exception as e:
             logger.error(f"[VOICE_REPO] Error finding member {member_id}: {e}", exc_info=True)
 
@@ -459,10 +451,7 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
         try:
             channel = self._client.get_channel(channel_id)
             if isinstance(channel, discord.VoiceChannel):
-                # Reuse existing instance if available to preserve timer state
-                if channel.id not in self._channel_instances:
-                    self._channel_instances[channel.id] = self._create_channel_instance(channel)
-                return self._channel_instances[channel.id]
+                return self._instance_for(channel)
         except Exception as e:
             logger.error(f"Error finding channel by ID {channel_id}: {e}")
 
@@ -486,33 +475,22 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
             if voice_client and voice_client.is_connected():
                 channel = voice_client.channel
                 if isinstance(channel, discord.VoiceChannel):
-                    # Reuse existing instance if available
-                    if channel.id not in self._channel_instances:
-                        self._channel_instances[channel.id] = self._create_channel_instance(channel)
-                    return self._channel_instances[channel.id]
+                    return self._instance_for(channel)
         except Exception as e:
             logger.error(f"Error finding channel by guild ID {guild_id}: {e}")
 
         return None
 
-    def update_member_cache(self, member_id: int, channel: discord.VoiceChannel | None):
-        """Update member cache on voice state change.
+    def _instance_for(self, channel: discord.VoiceChannel) -> DiscordVoiceChannel:
+        """Return the cached instance for a channel and mark it as just used.
 
-        Args:
-            member_id: Member ID
-            channel: Voice channel or None if disconnected
+        One instance per channel keeps the disconnect timer state.
         """
-        if channel:
-            self._member_cache[member_id] = self._create_channel_instance(channel)
-        else:
-            self._member_cache.pop(member_id, None)
-
-    def _is_member_in_channel(self, member_id: int, channel: DiscordVoiceChannel) -> bool:
-        """Check if member is still in the cached channel."""
-        try:
-            return any(m.id == member_id for m in channel._channel.members)
-        except Exception:
-            return False
+        instance = self._channel_instances.get(channel.id)
+        if instance is None:
+            instance = self._channel_instances[channel.id] = self._create_channel_instance(channel)
+        self._instance_last_used[channel.id] = time.time()
+        return instance
 
     def _cleanup_stale_instances(self, now: float, max_idle_time: int = 3600) -> None:
         """Clean up voice channel instances that haven't been used recently.
@@ -527,7 +505,10 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
         stale_channels = []
 
         for channel_id, last_used in self._instance_last_used.items():
-            if now - last_used > max_idle_time:
+            if now - last_used <= max_idle_time:
+                continue
+            instance = self._channel_instances.get(channel_id)
+            if instance is None or not instance.is_in_use():
                 stale_channels.append(channel_id)
 
         for channel_id in stale_channels:
@@ -551,36 +532,3 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
 
             except Exception as e:
                 logger.warning(f"[VOICE_REPO] Error cleaning up stale instance {channel_id}: {e}")
-
-    def get_cache_stats(self) -> DiscordVoiceChannelCacheStatsDTO:
-        """Get statistics about the channel instance cache.
-
-        Returns:
-            Typed cache statistics.
-        """
-        return DiscordVoiceChannelCacheStatsDTO(
-            cached_channels=len(self._channel_instances),
-            cached_members=len(self._member_cache),
-            total_tracked=len(self._instance_last_used),
-        )
-
-    async def cleanup_all(self) -> None:
-        """Clean up all cached voice channel instances.
-
-        Useful for graceful shutdown or memory reclamation.
-        """
-        logger.info(f"[VOICE_REPO] Cleaning up all {len(self._channel_instances)} cached channels")
-
-        for channel_id, channel_instance in list(self._channel_instances.items()):
-            try:
-                if channel_instance.is_connected():
-                    await channel_instance.disconnect()
-                    logger.debug(f"[VOICE_REPO] Disconnected channel {channel_id}")
-            except Exception as e:
-                logger.warning(f"[VOICE_REPO] Error disconnecting channel {channel_id}: {e}")
-
-        self._channel_instances.clear()
-        self._instance_last_used.clear()
-        self._member_cache.clear()
-
-        logger.info("[VOICE_REPO] Cleanup complete")

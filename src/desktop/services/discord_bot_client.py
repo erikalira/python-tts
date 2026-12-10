@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from src.application.dto import (
+    VOICE_CONTEXT_RESULT_NOT_IN_CHANNEL,
     BotErrorResponseDTO,
     BotHealthResponseDTO,
     BotSpeakRequestDTO,
@@ -273,7 +274,7 @@ class HttpDiscordBotClient:
             response = self._transport.post_speak(self.get_speak_url(), request)
         except _request_timeout_error:
             logger.warning("[DISCORD_BOT_CLIENT] Timeout while connecting to Discord bot")
-            self._last_error_message = "Timeout ao conectar no bot"
+            self._last_error_message = "Timed out while connecting to the bot"
             return False
         except Exception as exc:
             logger.error("[DISCORD_BOT_CLIENT] Failed to connect to Discord bot: %s", exc)
@@ -311,7 +312,7 @@ class HttpDiscordBotClient:
             response, payload = self._transport.get_health(self.get_health_url())
         except _request_timeout_error:
             logger.warning("[DISCORD_BOT_CLIENT] Timeout while checking bot health")
-            return DesktopBotConnectionStatusDTO(success=False, message="Timeout ao conectar no bot")
+            return DesktopBotConnectionStatusDTO(success=False, message="Timed out while connecting to the bot")
         except Exception as exc:
             logger.error("[DISCORD_BOT_CLIENT] Failed to check bot health: %s", exc)
             return DesktopBotConnectionStatusDTO(success=False, message=f"Failed to connect: {exc}")
@@ -378,7 +379,7 @@ class HttpDiscordBotClient:
         if (
             response.status_code == 404
             and isinstance(payload, BotVoiceContextResponseDTO)
-            and payload.code == "not_in_channel"
+            and payload.code == VOICE_CONTEXT_RESULT_NOT_IN_CHANNEL
         ):
             return DesktopBotVoiceContextStatusDTO(
                 success=False,

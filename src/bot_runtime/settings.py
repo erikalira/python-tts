@@ -13,6 +13,7 @@ from src.core.entities import (
     DEFAULT_FISH_AUDIO_MODEL,
     SUPPORTED_TTS_ENGINES,
     TTSConfig,
+    TTSEngineName,
     clamp_speech_rate,
     normalize_fish_audio_reference_id,
 )
@@ -186,7 +187,7 @@ class Config:
         # Fail the boot rather than let the first /speak discover the missing
         # credential. Conditional on selection, so operators who never use Fish
         # Audio are unaffected.
-        if self.tts_config.engine == "fish-audio":
+        if self.tts_config.engine == TTSEngineName.FISH_AUDIO:
             if not self.fish_audio_api_key:
                 return False, "FISH_AUDIO not set for TTS_ENGINE=fish-audio"
             # TTS_VOICE_ID defaults to another engine's value, which would boot

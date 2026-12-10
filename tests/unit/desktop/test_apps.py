@@ -7,6 +7,7 @@ from src.application.desktop_bot import (
     DesktopBotVoiceContextResult,
     DesktopBotVoiceContextStatus,
 )
+from src.application.dto import DesktopConfigurationSaveResultDTO
 from src.application.tts_execution import (
     TTS_EXECUTION_RESULT_FAILED,
     TTS_EXECUTION_RESULT_MISSING_TEXT,
@@ -20,7 +21,6 @@ from src.desktop.app.tts_runtime import (
     DesktopAppTTSResultPresenter,
 )
 from src.desktop.config.desktop_config import DesktopAppConfig, get_default_discord_bot_url
-from src.desktop.results import DesktopConfigurationSaveResult
 from src.desktop.services.hotkey_services import HotkeyEvent
 
 
@@ -201,7 +201,7 @@ def test_desktop_app_save_configuration_from_ui_applies_changes():
 
     result = app._save_configuration_from_ui(updated_config)
 
-    assert result == DesktopConfigurationSaveResult(
+    assert result == DesktopConfigurationSaveResultDTO(
         success=True,
         message="Configuration applied successfully",
     )

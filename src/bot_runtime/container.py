@@ -51,8 +51,8 @@ from src.infrastructure.tts.audio_cleanup import FileAudioCleanup
 from src.infrastructure.tts.engines import FishAudioSettings, RoutedTTSEngine
 from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
 from src.infrastructure.twitch import TwitchStreamStatusProvider
-from src.presentation.discord_command_handlers import StreamCommandUseCases
 from src.presentation.discord_commands import DiscordCommands
+from src.presentation.discord_streams_handler import StreamCommandUseCases
 from src.presentation.discord_stream_announcer import DiscordStreamAnnouncer
 from src.presentation.http_controllers import SpeakController, VoiceContextController
 

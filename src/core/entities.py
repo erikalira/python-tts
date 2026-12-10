@@ -22,7 +22,16 @@ class TTSRequest:
     config_override: Optional["TTSConfig"] = None
 
 
-SUPPORTED_TTS_ENGINES: tuple[str, ...] = ("gtts", "pyttsx3", "edge-tts", "fish-audio")
+class TTSEngineName(StrEnum):
+    """Engine identifiers, for comparisons. Stored and transmitted as plain strings."""
+
+    GTTS = "gtts"
+    PYTTSX3 = "pyttsx3"
+    EDGE_TTS = "edge-tts"
+    FISH_AUDIO = "fish-audio"
+
+
+SUPPORTED_TTS_ENGINES: tuple[str, ...] = tuple(engine.value for engine in TTSEngineName)
 """Engine identifiers accepted by configuration and runtime validation.
 
 Single source of truth: the bot's startup validation and the ``/config`` use

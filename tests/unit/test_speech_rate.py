@@ -17,6 +17,7 @@ from src.desktop.config.repository import ConfigurationRepository
 from src.desktop.gui.config_dialogs import ConsoleConfig
 from src.infrastructure.persistence.config_storage import JSONConfigStorage
 from src.infrastructure.persistence.postgres_storage import PostgreSQLConfigStorage
+from src.presentation.discord_presenters import DiscordConfigPresenter
 from src.presentation.http_controllers import SpeakController
 from tests.conftest import MockConfigRepository
 
@@ -114,13 +115,14 @@ def test_config_use_case_rejects_rates_outside_the_range(rate):
     result = asyncio.run(use_case.update_config_async(guild_id=1, rate=rate))
 
     assert result.success is False
-    assert result.message == "Rate must be between 50 and 300"
+    assert result.code == "rate_out_of_range"
+    assert DiscordConfigPresenter().build_error_message(result, "en-US") == "❌ Rate must be between 50 and 300"
 
 
 async def _post_speak(payload: dict):
     use_case = Mock(spec=SpeakTextUseCase)
     use_case.execute = AsyncMock(return_value=SpeakTextResult(success=True, code="queued", queued=True))
-    request = Mock(spec=web.Request)
+    request = Mock(spec=web.Request, headers={}, content_type="application/json")
     request.json = AsyncMock(return_value={"text": "hi", "guild_id": 1, **payload})
     response = await SpeakController(use_case).handle(request)
     override = use_case.execute.await_args.args[0].config_override if use_case.execute.await_count else None

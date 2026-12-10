@@ -190,9 +190,7 @@ class SystemTrayService:
 
     def is_running(self) -> bool:
         """Check if the tray loop is actually running."""
-        if hasattr(self._tray_icon, "is_running"):
-            return bool(self._tray_icon.is_running())
-        return bool(self._tray_thread and self._tray_thread.is_alive())
+        return bool(self._tray_icon.is_running())
 
     def get_status(self) -> SystemTrayStatusDTO:
         """Get system tray service status."""
