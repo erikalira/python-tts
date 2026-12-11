@@ -49,9 +49,10 @@ Deploys are manual and run from the maintainer's machine. Nothing deploys on
 push, and the `Deploy Cloud VM` workflow's real-deploy mode is not used (see
 [GitHub Actions](#github-actions)).
 
-Prerequisites on the local machine: `gcloud` authenticated (`gcloud auth login`),
-`gh` authenticated (`gh auth login`), and an IAM role that allows IAP tunneling
-(see [Access](#access)).
+Prerequisites on the local machine: `gcloud` authenticated (`gcloud auth login`)
+with a project selected (`gcloud config set project <project-id>`, or
+`GCP_PROJECT`), `gh` authenticated (`gh auth login`), and an IAM role that allows
+IAP tunneling (see [Access](#access)).
 
 ### Release a new version
 
@@ -64,10 +65,13 @@ Bump `src/__version__.py` and merge to `main` first. The tag must be
 ```
 
 `release.sh` checks that you are on a clean `main` level with `origin/main`,
-that the tag is new locally and on `origin`, that it matches `__version__`, and
-that `gh` and `gcloud` are ready. It then pushes the tag and runs
-`deploy-gcp.sh --wait`: wait for the `Release` workflow, deploy over IAP, print
-`/health`.
+that the tag is new locally and on `origin`, that it matches `__version__`, that
+`gh` is authenticated, and that `deploy-gcp.sh --check` can describe the instance
+and finds it `RUNNING`. It then pushes the tag and runs `deploy-gcp.sh --wait`:
+wait for the `Release` workflow, deploy over IAP, print `/health`.
+
+`./scripts/deploy/deploy-gcp.sh --check` can be run on its own. It does not open
+SSH, so it does not prove that IAP tunneling works.
 
 ### Roll back
 
@@ -111,7 +115,7 @@ Run it by hand through an IAP shell if you ever need to
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Deployed, `/health` answered |
+| 0 | Deployed, `/health` answered (`--check`: instance is `RUNNING`) |
 | 1 | Usage or validation failure (bad tag, missing `gcloud`/`gh`) |
 | 2 | `vm-deploy.sh` failed or `/health` is not answering: run `--rollback` |
 | 3 | SSH through IAP failed: see [Access troubleshooting](#access) |
