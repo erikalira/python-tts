@@ -19,7 +19,7 @@ from src.application.dto import SPEAK_RESULT_OK, SPEAK_RESULT_QUEUED, SpeakTextR
 from src.application.rate_limiting import RateLimiter, RateLimitRequest, RateLimitResult
 from src.application.use_cases import SpeakTextUseCase
 from src.application.voice_runtime import VoiceRuntimeAvailability
-from src.core.errors import RuntimeShuttingDownError
+from src.core.exceptions import RuntimeShuttingDownError
 from src.presentation.discord_i18n import DiscordMessageCatalog
 from src.presentation.discord_presenters import DiscordSpeakPresenter
 from src.presentation.discord_voice_runtime_log import log_voice_runtime_unavailable

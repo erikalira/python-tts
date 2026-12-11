@@ -1,4 +1,4 @@
-"""Adapters report voice and shutdown failures with types from ``src.core.errors``."""
+"""Adapters report voice and shutdown failures with types from ``src.core.exceptions``."""
 
 from unittest.mock import AsyncMock, MagicMock
 
@@ -8,7 +8,7 @@ import pytest
 from src.application.dto import JOIN_RESULT_RUNTIME_SHUTTING_DOWN
 from src.application.voice_channel_use_cases import JoinVoiceChannelUseCase
 from src.core.entities import AudioFile, AudioQueueItem, TTSRequest
-from src.core.errors import RuntimeShuttingDownError, VoiceConnectionError, VoicePermissionError
+from src.core.exceptions import RuntimeShuttingDownError, VoiceConnectionError, VoicePermissionError
 from src.infrastructure.audio_queue import RedisAudioQueue
 from src.infrastructure.discord import voice_channel as voice_channel_module
 from src.infrastructure.discord.voice_channel import DiscordVoiceChannel

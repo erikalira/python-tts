@@ -7,11 +7,13 @@ from collections.abc import Mapping
 from contextlib import contextmanager
 from typing import Any
 
+from src.application.runtime_telemetry import AttributeValue
+
 logger = logging.getLogger(__name__)
 
 
 class _NullSpan:
-    def set_attribute(self, key: str, value: Any) -> None:
+    def set_attribute(self, key: str, value: AttributeValue) -> None:
         del key, value
 
     def record_exception(self, exception: BaseException) -> None:
@@ -126,7 +128,7 @@ class OpenTelemetryRuntime:
         name: str,
         *,
         headers: Mapping[str, str] | None = None,
-        attributes: Mapping[str, Any] | None = None,
+        attributes: Mapping[str, AttributeValue | None] | None = None,
     ):
         with self._start_span(
             name,
@@ -142,7 +144,7 @@ class OpenTelemetryRuntime:
         name: str,
         *,
         carrier: Mapping[str, str] | None = None,
-        attributes: Mapping[str, Any] | None = None,
+        attributes: Mapping[str, AttributeValue | None] | None = None,
     ):
         with self._start_span(
             name,
@@ -157,7 +159,7 @@ class OpenTelemetryRuntime:
         self,
         name: str,
         *,
-        attributes: Mapping[str, Any] | None = None,
+        attributes: Mapping[str, AttributeValue | None] | None = None,
     ):
         with self._start_span(
             name,
@@ -280,7 +282,7 @@ class OpenTelemetryRuntime:
         *,
         carrier: Mapping[str, str] | None,
         kind: Any | None,
-        attributes: Mapping[str, Any] | None,
+        attributes: Mapping[str, AttributeValue | None] | None,
     ):
         if not self._enabled or self._tracer is None or self._propagate is None:
             yield _NullSpan()
@@ -294,7 +296,7 @@ class OpenTelemetryRuntime:
                         span.set_attribute(key, value)
             yield span
 
-    def _base_attrs(self, *, guild_id: int | None) -> dict[str, Any]:
+    def _base_attrs(self, *, guild_id: int | None) -> dict[str, AttributeValue]:
         return {
             "guild_id": str(guild_id) if guild_id is not None else "unknown",
             "queue_backend": self._queue_backend,

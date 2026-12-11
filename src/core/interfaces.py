@@ -40,8 +40,8 @@ class IVoiceChannel(ABC):
         """Connect to the voice channel.
 
         Raises:
+            VoicePermissionError: Discord refused the connection for lack of permission.
             VoiceConnectionError: The connection could not be established.
-            VoicePermissionError: The platform refused the connection.
             RuntimeShuttingDownError: The process is shutting down.
         """
 
@@ -57,9 +57,9 @@ class IVoiceChannel(ABC):
             audio: AudioFile to play
 
         Raises:
-            VoiceConnectionError: The voice connection was lost or not restored.
-            VoicePermissionError: The platform refused the connection.
-            TimeoutError: Playback did not finish in time.
+            VoicePermissionError: Discord refused to restore the connection for lack of permission.
+            VoiceConnectionError: The connection could not be restored or was lost during playback.
+            TimeoutError: Playback exceeded its limit.
         """
 
     @abstractmethod

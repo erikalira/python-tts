@@ -7,10 +7,9 @@ import json
 import os
 import tempfile
 from pathlib import Path
-from typing import Any
 
 
-def write_json_atomically(path: Path, data: Any, *, mode: int | None = None) -> None:
+def write_json_atomically(path: Path, data: object, *, mode: int | None = None) -> None:
     """Replace ``path`` with ``data`` so an interruption never leaves it truncated.
 
     The temporary file is created owner-only; pass ``mode`` to publish the result

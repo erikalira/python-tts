@@ -130,10 +130,11 @@ class GUIConfig(ConfigInterface):
         return content_frame
 
     def _bind_mousewheel(self, canvas: Any, content_frame: Any) -> None:
-        def _on_mousewheel(event: Any) -> None:
-            if event.delta == 0:
+        def _on_mousewheel(event: object) -> None:
+            delta = getattr(event, "delta", 0)
+            if delta == 0:
                 return
-            canvas.yview_scroll(int(-event.delta / 120), "units")
+            canvas.yview_scroll(int(-delta / 120), "units")
 
         def _bind(_event: object = None) -> None:
             if self.root:

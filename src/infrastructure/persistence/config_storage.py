@@ -6,12 +6,12 @@ import logging
 import stat
 from abc import ABC, abstractmethod
 from collections import defaultdict
-from collections.abc import Coroutine
+from collections.abc import Coroutine, Mapping
 from pathlib import Path
-from typing import Any
 
 from src.core.entities import TTSConfig, clamp_speech_rate
 from src.core.interfaces import IConfigRepository
+from src.core.parsed_values import coerce_int, is_json_object
 from src.infrastructure.persistence.json_files import write_json_atomically
 
 logger = logging.getLogger(__name__)
@@ -101,13 +101,13 @@ class JSONConfigStorage(IConfigStorage):
             return self.storage_dir / f"guild_{guild_id}_user_{user_id}.json"
         return self.storage_dir / f"guild_{guild_id}.json"
 
-    def _parse_config_data(self, data: dict[str, Any]) -> TTSConfig:
+    def _parse_config_data(self, data: Mapping[str, object]) -> TTSConfig:
         """Build TTSConfig from persisted JSON payload."""
         return TTSConfig(
             engine=str(data.get("engine", "gtts")),
             language=str(data.get("language", "pt")),
             voice_id=str(data.get("voice_id", "roa/pt-br")),
-            rate=clamp_speech_rate(int(data.get("rate", 180))),
+            rate=clamp_speech_rate(coerce_int(data.get("rate", 180))),
         )
 
     def load_sync(self, guild_id: int, user_id: int | None = None) -> TTSConfig | None:
@@ -120,8 +120,8 @@ class JSONConfigStorage(IConfigStorage):
 
         try:
             with open(config_path, encoding="utf-8") as f:
-                data = json.load(f)
-            if not isinstance(data, dict):
+                data: object = json.load(f)
+            if not is_json_object(data):
                 raise ValueError("Config root must be an object")
 
             config = self._parse_config_data(data)
@@ -396,7 +396,7 @@ class GuildConfigRepository(IConfigRepository):
 
         return await self._run_to_completion(self._persist(guild_id, self._clone_config(config), user_id))
 
-    async def _run_to_completion(self, write: Coroutine[Any, Any, bool]) -> bool:
+    async def _run_to_completion(self, write: Coroutine[object, object, bool]) -> bool:
         """Finish a write even if the caller is cancelled.
 
         A storage thread cannot be interrupted, so cancelling here would release

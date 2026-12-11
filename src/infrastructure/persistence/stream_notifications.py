@@ -7,11 +7,12 @@ import json
 import logging
 import os
 from collections import defaultdict
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from pathlib import Path
-from typing import Any
+from typing import Any, TypedDict, TypeGuard, TypeVar
 
 from src.application.stream_notifications import StreamSubscription, SubscriptionKey
+from src.core.parsed_values import coerce_int, is_json_array, is_json_object, require_json_object
 from src.infrastructure.persistence.json_files import write_json_atomically
 
 logger = logging.getLogger(__name__)
@@ -28,6 +29,39 @@ _MAX_OFFLINE_MISSES = 100
 _SUBSCRIPTION_COLUMNS = (
     "guild_id, platform, platform_channel_id, display_name, added_by, live_message_id, live_channel_id, offline_misses"
 )
+
+
+_Result = TypeVar("_Result")
+
+
+class _Registration(TypedDict):
+    """One entry of ``subscriptions`` as this module writes it."""
+
+    platform: str
+    platform_channel_id: str
+    display_name: str
+    added_by: int
+    live_message_id: int | None
+    live_channel_id: int | None
+    offline_misses: int
+
+
+def _is_row(value: object) -> TypeGuard[Sequence[object]]:
+    return isinstance(value, Sequence)
+
+
+def _require_row(value: object) -> Sequence[object]:
+    if not _is_row(value):
+        raise TypeError(f"database row is a '{type(value).__name__}', not a sequence")
+    return value
+
+
+def _registrations(state: dict[str, object]) -> list[object]:
+    """The registration list of a state returned by ``_read_state``, which guarantees it is one."""
+    subscriptions = state["subscriptions"]
+    if not is_json_array(subscriptions):
+        raise TypeError("'subscriptions' is not a list")
+    return subscriptions
 
 
 def _group(subscriptions: list[StreamSubscription]) -> dict[SubscriptionKey, list[StreamSubscription]]:
@@ -62,12 +96,12 @@ class JSONStreamNotificationRepository:
             lock = self._locks[guild_id] = asyncio.Lock()
         return lock
 
-    def _read_state(self, guild_id: int) -> dict[str, Any]:
+    def _read_state(self, guild_id: int) -> dict[str, object]:
         path = self._path(guild_id)
-        empty: dict[str, Any] = {"announcement_channel_id": None, "subscriptions": []}
+        empty: dict[str, object] = {"announcement_channel_id": None, "subscriptions": []}
         try:
             with open(path, encoding="utf-8") as file:
-                data = json.load(file)
+                data: object = json.load(file)
         except FileNotFoundError:
             return empty
         # Invalid content only (bad JSON or encoding). An OSError may be
@@ -77,7 +111,7 @@ class JSONStreamNotificationRepository:
             self._set_corrupt_file_aside(path)
             return empty
 
-        if not isinstance(data, dict) or not isinstance(data.get("subscriptions", []), list):
+        if not is_json_object(data) or not is_json_array(data.get("subscriptions", [])):
             logger.error("[STREAMS] Unexpected structure in %s", path)
             self._set_corrupt_file_aside(path)
             return empty
@@ -94,37 +128,40 @@ class JSONStreamNotificationRepository:
         except OSError as exc:
             logger.error("[STREAMS] Could not move unreadable file %s aside: %s", path, exc)
 
-    def _write_state(self, guild_id: int, state: dict[str, Any]) -> None:
+    def _write_state(self, guild_id: int, state: dict[str, object]) -> None:
         write_json_atomically(self._path(guild_id), state)
 
     @staticmethod
-    def _to_subscription(guild_id: int, raw: dict[str, Any]) -> StreamSubscription | None:
+    def _to_subscription(guild_id: int, raw: object) -> StreamSubscription | None:
         try:
+            if not is_json_object(raw):
+                raise TypeError("registration is not an object")
             return StreamSubscription(
                 guild_id=guild_id,
                 platform=str(raw["platform"]),
                 platform_channel_id=str(raw["platform_channel_id"]),
                 display_name=str(raw["display_name"]),
-                added_by=int(raw.get("added_by", 0)),
+                added_by=coerce_int(raw.get("added_by", 0)),
                 live_message_id=_optional_int(raw.get("live_message_id")),
                 live_channel_id=_optional_int(raw.get("live_channel_id")),
-                offline_misses=int(raw.get("offline_misses", 0)),
+                offline_misses=coerce_int(raw.get("offline_misses", 0)),
             )
         except (KeyError, TypeError, ValueError) as exc:
             logger.error("[STREAMS] Skipping malformed registration in guild %s: %s", guild_id, exc)
             return None
 
     @staticmethod
-    def _find(state: dict[str, Any], platform: str, platform_channel_id: str) -> dict[str, Any] | None:
-        for raw in state["subscriptions"]:
+    def _find(state: dict[str, object], platform: str, platform_channel_id: str) -> dict[str, object] | None:
+        for entry in _registrations(state):
+            raw = require_json_object(entry)
             if raw.get("platform") == platform and str(raw.get("platform_channel_id")) == platform_channel_id:
                 return raw
         return None
 
-    async def _mutate(self, guild_id: int, change: Callable[[dict[str, Any]], tuple[Any, bool]]) -> Any:
+    async def _mutate(self, guild_id: int, change: Callable[[dict[str, object]], tuple[_Result, bool]]) -> _Result:
         """Apply ``change`` to the guild state under its lock; write only if it reports a change."""
 
-        def run() -> Any:
+        def run() -> _Result:
             state = self._read_state(guild_id)
             result, changed = change(state)
             if changed:
@@ -141,27 +178,26 @@ class JSONStreamNotificationRepository:
         return _optional_int(state.get("announcement_channel_id"))
 
     async def set_announcement_channel(self, guild_id: int, channel_id: int) -> None:
-        def change(state: dict[str, Any]) -> tuple[None, bool]:
+        def change(state: dict[str, object]) -> tuple[None, bool]:
             state["announcement_channel_id"] = int(channel_id)
             return None, True
 
         await self._mutate(guild_id, change)
 
     async def add_subscription(self, subscription: StreamSubscription) -> bool:
-        def change(state: dict[str, Any]) -> tuple[bool, bool]:
+        def change(state: dict[str, object]) -> tuple[bool, bool]:
             if self._find(state, subscription.platform, subscription.platform_channel_id) is not None:
                 return False, False
-            state["subscriptions"].append(
-                {
-                    "platform": subscription.platform,
-                    "platform_channel_id": subscription.platform_channel_id,
-                    "display_name": subscription.display_name,
-                    "added_by": subscription.added_by,
-                    "live_message_id": subscription.live_message_id,
-                    "live_channel_id": subscription.live_channel_id,
-                    "offline_misses": subscription.offline_misses,
-                }
-            )
+            registration: _Registration = {
+                "platform": subscription.platform,
+                "platform_channel_id": subscription.platform_channel_id,
+                "display_name": subscription.display_name,
+                "added_by": subscription.added_by,
+                "live_message_id": subscription.live_message_id,
+                "live_channel_id": subscription.live_channel_id,
+                "offline_misses": subscription.offline_misses,
+            }
+            _registrations(state).append(registration)
             return True, True
 
         return await self._mutate(subscription.guild_id, change)
@@ -169,18 +205,18 @@ class JSONStreamNotificationRepository:
     async def remove_subscription(
         self, guild_id: int, platform: str, platform_channel_id: str
     ) -> StreamSubscription | None:
-        def change(state: dict[str, Any]) -> tuple[StreamSubscription | None, bool]:
+        def change(state: dict[str, object]) -> tuple[StreamSubscription | None, bool]:
             raw = self._find(state, platform, platform_channel_id)
             if raw is None:
                 return None, False
-            state["subscriptions"].remove(raw)
+            _registrations(state).remove(raw)
             return self._to_subscription(guild_id, raw), True
 
         return await self._mutate(guild_id, change)
 
     async def list_subscriptions(self, guild_id: int) -> list[StreamSubscription]:
         state = await asyncio.to_thread(self._read_state, guild_id)
-        parsed = (self._to_subscription(guild_id, raw) for raw in state["subscriptions"])
+        parsed = (self._to_subscription(guild_id, raw) for raw in _registrations(state))
         return [sub for sub in parsed if sub is not None]
 
     async def list_all_subscriptions(self) -> dict[SubscriptionKey, list[StreamSubscription]]:
@@ -196,7 +232,7 @@ class JSONStreamNotificationRepository:
                 except OSError as exc:
                     logger.error("[STREAMS] Skipping guild %s this time, could not read %s: %s", guild_id, path, exc)
                     continue
-                for raw in state["subscriptions"]:
+                for raw in _registrations(state):
                     sub = self._to_subscription(guild_id, raw)
                     if sub is not None:
                         collected.append(sub)
@@ -205,11 +241,15 @@ class JSONStreamNotificationRepository:
         return _group(await asyncio.to_thread(load))
 
     def _update_existing(
-        self, guild_id: int, platform: str, platform_channel_id: str, apply: Callable[[dict[str, Any]], Any]
-    ) -> Any:
+        self,
+        guild_id: int,
+        platform: str,
+        platform_channel_id: str,
+        apply: Callable[[dict[str, object]], _Result],
+    ) -> Callable[[dict[str, object]], tuple[_Result | None, bool]]:
         """Build a ``change`` that touches an existing row only and never creates one."""
 
-        def change(state: dict[str, Any]) -> tuple[Any, bool]:
+        def change(state: dict[str, object]) -> tuple[_Result | None, bool]:
             raw = self._find(state, platform, platform_channel_id)
             if raw is None:
                 return None, False
@@ -226,7 +266,7 @@ class JSONStreamNotificationRepository:
         live_message_id: int,
         display_name: str,
     ) -> bool:
-        def apply(raw: dict[str, Any]) -> bool:
+        def apply(raw: dict[str, object]) -> bool:
             raw.update(
                 live_channel_id=int(live_channel_id),
                 live_message_id=int(live_message_id),
@@ -238,24 +278,25 @@ class JSONStreamNotificationRepository:
         return bool(await self._mutate(guild_id, self._update_existing(guild_id, platform, platform_channel_id, apply)))
 
     async def record_live_seen(self, guild_id: int, platform: str, platform_channel_id: str, display_name: str) -> bool:
-        def apply(raw: dict[str, Any]) -> bool:
+        def apply(raw: dict[str, object]) -> bool:
             raw.update(display_name=display_name, offline_misses=0)
             return True
 
         return bool(await self._mutate(guild_id, self._update_existing(guild_id, platform, platform_channel_id, apply)))
 
     async def record_offline_miss(self, guild_id: int, platform: str, platform_channel_id: str) -> int | None:
-        def change(state: dict[str, Any]) -> tuple[int | None, bool]:
+        def change(state: dict[str, object]) -> tuple[int | None, bool]:
             raw = self._find(state, platform, platform_channel_id)
             if raw is None or raw.get("live_message_id") is None:
                 return None, False
-            raw["offline_misses"] = min(int(raw.get("offline_misses", 0)) + 1, _MAX_OFFLINE_MISSES)
-            return int(raw["offline_misses"]), True
+            misses = min(coerce_int(raw.get("offline_misses", 0)) + 1, _MAX_OFFLINE_MISSES)
+            raw["offline_misses"] = misses
+            return misses, True
 
         return await self._mutate(guild_id, change)
 
     async def clear_live(self, guild_id: int, platform: str, platform_channel_id: str) -> bool:
-        def apply(raw: dict[str, Any]) -> bool:
+        def apply(raw: dict[str, object]) -> bool:
             raw.update(live_message_id=None, live_channel_id=None, offline_misses=0)
             return True
 
@@ -288,12 +329,12 @@ class PostgreSQLStreamNotificationRepository:
 
         return psycopg.connect(self._database_url)
 
-    def _read(self, query: str, params: tuple[Any, ...], *, many: bool) -> Any:
+    def _read(self, query: str, params: tuple[object, ...], *, many: bool) -> object:
         with self._connect() as conn, conn.cursor() as cursor:
             cursor.execute(query, params)
             return cursor.fetchall() if many else cursor.fetchone()
 
-    def _write(self, query: str, params: tuple[Any, ...], *, fetch: bool = False) -> tuple[int, Any]:
+    def _write(self, query: str, params: tuple[object, ...], *, fetch: bool = False) -> tuple[int, object]:
         """Run one statement in a transaction; return ``(rowcount, first row or None)``."""
         with self._connect() as conn:
             with conn.cursor() as cursor:
@@ -304,17 +345,19 @@ class PostgreSQLStreamNotificationRepository:
         return rowcount, row
 
     @staticmethod
-    def _row_to_subscription(row: Any) -> StreamSubscription:
-        guild_id, platform, platform_channel_id, display_name, added_by, message_id, channel_id, misses = row
+    def _row_to_subscription(row: object) -> StreamSubscription:
+        guild_id, platform, platform_channel_id, display_name, added_by, message_id, channel_id, misses = _require_row(
+            row
+        )
         return StreamSubscription(
-            guild_id=int(guild_id),
+            guild_id=coerce_int(guild_id),
             platform=str(platform),
             platform_channel_id=str(platform_channel_id),
             display_name=str(display_name),
-            added_by=int(added_by),
+            added_by=coerce_int(added_by),
             live_message_id=_optional_int(message_id),
             live_channel_id=_optional_int(channel_id),
-            offline_misses=int(misses),
+            offline_misses=coerce_int(misses),
         )
 
     async def get_announcement_channel(self, guild_id: int) -> int | None:
@@ -324,7 +367,7 @@ class PostgreSQLStreamNotificationRepository:
             (guild_id,),
             many=False,
         )
-        return int(row[0]) if row else None
+        return coerce_int(_require_row(row)[0]) if row else None
 
     async def set_announcement_channel(self, guild_id: int, channel_id: int) -> None:
         await asyncio.to_thread(
@@ -377,7 +420,7 @@ class PostgreSQLStreamNotificationRepository:
             (guild_id,),
             many=True,
         )
-        return [self._row_to_subscription(row) for row in rows]
+        return [self._row_to_subscription(row) for row in _require_row(rows)]
 
     async def list_all_subscriptions(self) -> dict[SubscriptionKey, list[StreamSubscription]]:
         rows = await asyncio.to_thread(
@@ -386,7 +429,7 @@ class PostgreSQLStreamNotificationRepository:
             (),
             many=True,
         )
-        return _group([self._row_to_subscription(row) for row in rows])
+        return _group([self._row_to_subscription(row) for row in _require_row(rows)])
 
     async def record_announced(
         self,
@@ -433,7 +476,7 @@ class PostgreSQLStreamNotificationRepository:
             (_MAX_OFFLINE_MISSES, guild_id, platform, platform_channel_id),
             fetch=True,
         )
-        return int(row[0]) if row else None
+        return coerce_int(_require_row(row)[0]) if row else None
 
     async def clear_live(self, guild_id: int, platform: str, platform_channel_id: str) -> bool:
         rowcount, _ = await asyncio.to_thread(
@@ -448,5 +491,5 @@ class PostgreSQLStreamNotificationRepository:
         return rowcount > 0
 
 
-def _optional_int(value: Any) -> int | None:
-    return None if value is None else int(value)
+def _optional_int(value: object) -> int | None:
+    return None if value is None else coerce_int(value)

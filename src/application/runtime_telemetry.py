@@ -4,11 +4,17 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from contextlib import AbstractContextManager
-from typing import Any, Protocol
+from typing import Protocol
+
+AttributeValue = str | bool
+"""Value of a span or metric attribute: what callers pass today.
+
+Attributes given when a span starts may also be ``None``, which is not recorded.
+"""
 
 
 class RuntimeSpan(Protocol):
-    def set_attribute(self, key: str, value: Any) -> None: ...
+    def set_attribute(self, key: str, value: AttributeValue) -> None: ...
 
 
 class RuntimeTelemetry(Protocol):
@@ -19,7 +25,7 @@ class RuntimeTelemetry(Protocol):
         name: str,
         *,
         headers: Mapping[str, str] | None = None,
-        attributes: Mapping[str, Any] | None = None,
+        attributes: Mapping[str, AttributeValue | None] | None = None,
     ) -> AbstractContextManager[RuntimeSpan]: ...
 
     def start_consumer_span(
@@ -27,14 +33,14 @@ class RuntimeTelemetry(Protocol):
         name: str,
         *,
         carrier: Mapping[str, str] | None = None,
-        attributes: Mapping[str, Any] | None = None,
+        attributes: Mapping[str, AttributeValue | None] | None = None,
     ) -> AbstractContextManager[RuntimeSpan]: ...
 
     def start_internal_span(
         self,
         name: str,
         *,
-        attributes: Mapping[str, Any] | None = None,
+        attributes: Mapping[str, AttributeValue | None] | None = None,
     ) -> AbstractContextManager[RuntimeSpan]: ...
 
     def mark_span_error(self, span: object, exception: BaseException) -> None: ...
@@ -74,7 +80,7 @@ class RuntimeTelemetry(Protocol):
 
 
 class NullRuntimeSpan:
-    def set_attribute(self, key: str, value: Any) -> None:
+    def set_attribute(self, key: str, value: AttributeValue) -> None:
         del key, value
 
 

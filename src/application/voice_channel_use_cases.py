@@ -23,7 +23,7 @@ from src.application.dto import (
     VoiceContextQueryDTO,
     VoiceContextResult,
 )
-from src.core.errors import RuntimeShuttingDownError
+from src.core.exceptions import RuntimeShuttingDownError
 from src.core.interfaces import IVoiceChannelRepository
 
 logger = logging.getLogger(__name__)

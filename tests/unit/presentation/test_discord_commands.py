@@ -19,7 +19,7 @@ from src.application.use_cases import (
     LeaveVoiceChannelUseCase,
 )
 from src.application.voice_runtime import VoiceRuntimeStatus
-from src.core.errors import RuntimeShuttingDownError
+from src.core.exceptions import RuntimeShuttingDownError
 from src.infrastructure.rate_limiting import InMemoryRateLimiter
 from src.presentation.discord_commands import DiscordCommands
 from src.presentation.discord_i18n import (
