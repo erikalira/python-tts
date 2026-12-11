@@ -273,14 +273,148 @@ remote "command -v docker >/dev/null && docker compose version >/dev/null" </dev
   || fail "Docker or the Compose plugin is not ready on ${target_label}. Wait for cloud-init to finish, then retry."
 
 log "Ensuring ${APP_DIR} exists..."
-# Ownership is limited to what this script manages: APP_DIR itself and logs/
-# (not recursive) and the caddy/ and scripts/ trees. configs/ belongs to the
-# bot's container user.
-printf -v cmd 'sudo mkdir -p -- %q %q %q %q %q && sudo chown -- %q:%q %q %q && sudo chown -R -- %q:%q %q %q && sudo chown -R 1000:1000 -- %q' \
-  "${APP_DIR}/configs" "${APP_DIR}/caddy/data" "${APP_DIR}/caddy/config" "${APP_DIR}/scripts" "${APP_DIR}/logs" \
-  "${SSH_USER}" "${SSH_USER}" "${APP_DIR}" "${APP_DIR}/logs" \
-  "${SSH_USER}" "${SSH_USER}" "${APP_DIR}/caddy" "${APP_DIR}/scripts" \
-  "${APP_DIR}/configs"
+# Do the path walk and ownership changes with directory descriptors. A prior
+# string allowlist does not prevent an existing path component from being a
+# symlink; sudo mkdir/chown would follow it. Preflight every managed path before
+# creating anything, then use O_NOFOLLOW and dir_fd operations for mutations.
+read -r -d '' prepare_app_dir_python <<'PYTHON' || true
+import os
+import pwd
+import stat
+import sys
+
+app_dir, ssh_user = sys.argv[1:]
+directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def open_existing_path(path):
+    fd = os.open("/", directory_flags)
+    try:
+        for component in path.strip("/").split("/"):
+            try:
+                next_fd = os.open(component, directory_flags, dir_fd=fd)
+            except FileNotFoundError:
+                os.close(fd)
+                return None
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def open_or_create_path(path):
+    fd = os.open("/", directory_flags)
+    try:
+        for component in path.strip("/").split("/"):
+            try:
+                next_fd = os.open(component, directory_flags, dir_fd=fd)
+            except FileNotFoundError:
+                os.mkdir(component, 0o755, dir_fd=fd)
+                next_fd = os.open(component, directory_flags, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def chown_tree(fd, uid, gid):
+    for name in os.listdir(fd):
+        entry_stat = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISLNK(entry_stat.st_mode):
+            raise RuntimeError("symlink found inside a managed application directory")
+        if stat.S_ISDIR(entry_stat.st_mode):
+            child_fd = os.open(name, directory_flags, dir_fd=fd)
+            try:
+                chown_tree(child_fd, uid, gid)
+                os.fchown(child_fd, uid, gid)
+            finally:
+                os.close(child_fd)
+        else:
+            os.chown(name, uid, gid, dir_fd=fd, follow_symlinks=False)
+
+
+def reject_symlinks_tree(fd):
+    for name in os.listdir(fd):
+        entry_stat = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISLNK(entry_stat.st_mode):
+            raise RuntimeError("symlink found inside a managed application directory")
+        if stat.S_ISDIR(entry_stat.st_mode):
+            child_fd = os.open(name, directory_flags, dir_fd=fd)
+            try:
+                reject_symlinks_tree(child_fd)
+            finally:
+                os.close(child_fd)
+
+
+managed_paths = [
+    app_dir,
+    f"{app_dir}/configs",
+    f"{app_dir}/caddy",
+    f"{app_dir}/caddy/data",
+    f"{app_dir}/caddy/config",
+    f"{app_dir}/scripts",
+    f"{app_dir}/logs",
+]
+# Reject symlinks in any existing component before the first privileged write.
+for path in managed_paths:
+    fd = open_existing_path(path)
+    if fd is not None:
+        if path in (f"{app_dir}/configs", f"{app_dir}/caddy", f"{app_dir}/scripts"):
+            reject_symlinks_tree(fd)
+        os.close(fd)
+
+account = pwd.getpwnam(ssh_user)
+app_fd = open_or_create_path(app_dir)
+try:
+    os.fchown(app_fd, account.pw_uid, account.pw_gid)
+    try:
+        caddy_fd = os.open("caddy", directory_flags, dir_fd=app_fd)
+    except FileNotFoundError:
+        os.mkdir("caddy", 0o755, dir_fd=app_fd)
+        caddy_fd = os.open("caddy", directory_flags, dir_fd=app_fd)
+    try:
+        for component in ("data", "config"):
+            try:
+                child_fd = os.open(component, directory_flags, dir_fd=caddy_fd)
+            except FileNotFoundError:
+                os.mkdir(component, 0o755, dir_fd=caddy_fd)
+                child_fd = os.open(component, directory_flags, dir_fd=caddy_fd)
+            os.close(child_fd)
+    finally:
+        os.close(caddy_fd)
+
+    owned_paths = [
+        ("configs", 1000, 1000, True),
+        ("caddy", account.pw_uid, account.pw_gid, True),
+        ("scripts", account.pw_uid, account.pw_gid, True),
+        ("logs", account.pw_uid, account.pw_gid, False),
+    ]
+    for relative_path, uid, gid, recursive in owned_paths:
+        current_fd = os.dup(app_fd)
+        try:
+            for component in relative_path.split("/"):
+                try:
+                    child_fd = os.open(component, directory_flags, dir_fd=current_fd)
+                except FileNotFoundError:
+                    os.mkdir(component, 0o755, dir_fd=current_fd)
+                    child_fd = os.open(component, directory_flags, dir_fd=current_fd)
+                os.close(current_fd)
+                current_fd = child_fd
+            if recursive:
+                chown_tree(current_fd, uid, gid)
+            os.fchown(current_fd, uid, gid)
+        finally:
+            os.close(current_fd)
+finally:
+    os.close(app_fd)
+PYTHON
+
+printf -v cmd 'sudo python3 -c %q %q %q' \
+  "${prepare_app_dir_python}" "${APP_DIR}" "${SSH_USER}"
 remote "${cmd}" </dev/null || fail "Could not prepare ${APP_DIR} on ${target_label}."
 
 log "Uploading deployment assets..."
