@@ -89,6 +89,9 @@ async def test_json_malformed_entry_is_skipped_without_losing_the_others(repo, t
                 "announcement_channel_id": None,
                 "subscriptions": [
                     {"platform": "twitch"},
+                    "not an object",
+                    None,
+                    {"platform": "twitch", "platform_channel_id": "111", "display_name": "bad", "added_by": None},
                     {"platform": "twitch", "platform_channel_id": "222", "display_name": "ok", "added_by": 1},
                 ],
             }
