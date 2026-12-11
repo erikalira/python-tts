@@ -68,10 +68,11 @@ project_args=()
 
 check_instance() {
   local status
-  # No stdin: a prompt would be captured and unseen, so it must fail, not hang.
+  # No stdin: a prompt must fail, not hang. Only stdout is captured: gcloud
+  # warnings and errors go to stderr and must not be read as part of the status.
   if ! status="$(gcloud compute instances describe "${GCP_INSTANCE}" \
-    --zone "${GCP_ZONE}" ${project_args[@]+"${project_args[@]}"} --format='value(status)' </dev/null 2>&1)"; then
-    fail "Could not describe instance ${GCP_INSTANCE} in ${GCP_ZONE}: ${status}"
+    --zone "${GCP_ZONE}" ${project_args[@]+"${project_args[@]}"} --format='value(status)' </dev/null)"; then
+    fail "Could not describe instance ${GCP_INSTANCE} in ${GCP_ZONE} (see the gcloud error above)."
   fi
   [ "${status}" = "RUNNING" ] || fail "Instance ${GCP_INSTANCE} is ${status}, not RUNNING."
 }
