@@ -6,11 +6,15 @@ import asyncio
 import json
 import logging
 import time
-from typing import Any
+from collections.abc import Callable, Mapping
+from enum import Enum, auto
+from typing import Any, TypedDict, TypeVar
 
 from src.application.dto import AudioQueueItemStatusDTO, AudioQueueStatusDTO
+from src.application.runtime_telemetry import AttributeValue
 from src.core.entities import AudioQueueItem, AudioQueueItemStatus, TTSConfig, TTSRequest
 from src.core.interfaces import IAudioQueue
+from src.core.parsed_values import coerce_float, coerce_int, is_json_object
 from src.infrastructure.opentelemetry_runtime import OpenTelemetryRuntime
 
 try:  # pragma: no cover - exercised through runtime wiring when dependency is installed.
@@ -25,7 +29,56 @@ def _normalize_guild_id(guild_id: int | None) -> str:
     return str(guild_id) if guild_id is not None else "noguild"
 
 
-def _request_to_payload(request: TTSRequest) -> dict[str, Any]:
+_Number = TypeVar("_Number", int, float)
+
+
+class _ConfigPayload(TypedDict):
+    engine: str
+    language: str
+    voice_id: str
+    rate: int
+    output_device: str | None
+
+
+class _RequestPayload(TypedDict):
+    text: str
+    channel_id: int | None
+    guild_id: int | None
+    member_id: int | None
+    config_override: _ConfigPayload | None
+
+
+class _ItemPayload(TypedDict):
+    item_id: str
+    status: str
+    created_at: float
+    started_at: float | None
+    completed_at: float | None
+    error_message: str | None
+    trace_context: dict[str, str] | None
+    position_in_queue: int
+    request: _RequestPayload
+
+
+class _MalformedItemError(Exception):
+    """A stored item cannot be used.
+
+    Carries the field name only: the rejected value may hold request text, which
+    must not reach the logs.
+    """
+
+    def __init__(self, field: str) -> None:
+        super().__init__(field)
+        self.field = field
+
+
+class _Discarded(Enum):
+    """A malformed item was just removed, as opposed to one that is not stored."""
+
+    ITEM = auto()
+
+
+def _request_to_payload(request: TTSRequest) -> _RequestPayload:
     override = request.config_override
     return {
         "text": request.text,
@@ -44,28 +97,81 @@ def _request_to_payload(request: TTSRequest) -> dict[str, Any]:
     }
 
 
-def _request_from_payload(payload: dict[str, Any]) -> TTSRequest:
-    override = payload.get("config_override")
-    config_override = None
-    if isinstance(override, dict):
-        config_override = TTSConfig(
-            engine=str(override.get("engine", "gtts")),
-            language=str(override.get("language", "pt")),
-            voice_id=str(override.get("voice_id", "roa/pt-br")),
-            rate=int(override.get("rate", 180)),
-            output_device=override.get("output_device"),
-        )
+def _text_field(payload: Mapping[str, object], field: str, default: str | None = None) -> str:
+    value = payload.get(field, default)
+    if not isinstance(value, str):
+        raise _MalformedItemError(field)
+    return value
 
-    return TTSRequest(
-        text=str(payload.get("text", "")),
-        channel_id=payload.get("channel_id"),
-        guild_id=payload.get("guild_id"),
-        member_id=payload.get("member_id"),
-        config_override=config_override,
+
+def _optional_text_field(payload: Mapping[str, object], field: str) -> str | None:
+    return None if payload.get(field) is None else _text_field(payload, field)
+
+
+def _optional_id_field(payload: Mapping[str, object], field: str) -> int | None:
+    value = payload.get(field)
+    if value is None or (isinstance(value, int) and not isinstance(value, bool)):
+        return value
+    raise _MalformedItemError(field)
+
+
+def _optional_time_field(payload: Mapping[str, object], field: str) -> float | None:
+    value = payload.get(field)
+    if value is None or (isinstance(value, int | float) and not isinstance(value, bool)):
+        return value
+    raise _MalformedItemError(field)
+
+
+def _number_field(
+    payload: Mapping[str, object],
+    field: str,
+    default: _Number,
+    coerce: Callable[[object], _Number],
+) -> _Number:
+    try:
+        return coerce(payload.get(field, default))
+    except (TypeError, ValueError, OverflowError):
+        raise _MalformedItemError(field) from None
+
+
+def _trace_context_field(payload: Mapping[str, object]) -> dict[str, str] | None:
+    value = payload.get("trace_context")
+    if value is None:
+        return None
+    if is_json_object(value):
+        context = {key: entry for key, entry in value.items() if isinstance(entry, str)}
+        if len(context) == len(value):
+            return context
+    raise _MalformedItemError("trace_context")
+
+
+def _config_from_payload(payload: object) -> TTSConfig | None:
+    if payload is None:
+        return None
+    if not is_json_object(payload):
+        raise _MalformedItemError("config_override")
+    return TTSConfig(
+        engine=_text_field(payload, "engine", "gtts"),
+        language=_text_field(payload, "language", "pt"),
+        voice_id=_text_field(payload, "voice_id", "roa/pt-br"),
+        rate=_number_field(payload, "rate", 180, coerce_int),
+        output_device=_optional_text_field(payload, "output_device"),
     )
 
 
-def _item_to_payload(item: AudioQueueItem) -> dict[str, Any]:
+def _request_from_payload(payload: object) -> TTSRequest:
+    if not is_json_object(payload):
+        raise _MalformedItemError("request")
+    return TTSRequest(
+        text=_text_field(payload, "text", ""),
+        channel_id=_optional_id_field(payload, "channel_id"),
+        guild_id=_optional_id_field(payload, "guild_id"),
+        member_id=_optional_id_field(payload, "member_id"),
+        config_override=_config_from_payload(payload.get("config_override")),
+    )
+
+
+def _item_to_payload(item: AudioQueueItem) -> _ItemPayload:
     return {
         "item_id": item.item_id,
         "status": item.status.value,
@@ -79,17 +185,31 @@ def _item_to_payload(item: AudioQueueItem) -> dict[str, Any]:
     }
 
 
-def _item_from_payload(payload: dict[str, Any]) -> AudioQueueItem:
+def _status_field(payload: Mapping[str, object]) -> AudioQueueItemStatus:
+    value = _text_field(payload, "status", AudioQueueItemStatus.PENDING.value)
+    try:
+        return AudioQueueItemStatus(value)
+    except ValueError:
+        raise _MalformedItemError("status") from None
+
+
+def _item_from_json(document: str) -> AudioQueueItem:
+    try:
+        payload: object = json.loads(document)
+    except (ValueError, RecursionError):
+        raise _MalformedItemError("payload") from None
+    if not is_json_object(payload):
+        raise _MalformedItemError("payload")
     return AudioQueueItem(
-        request=_request_from_payload(payload["request"]),
-        item_id=str(payload["item_id"]),
-        status=AudioQueueItemStatus(str(payload.get("status", AudioQueueItemStatus.PENDING.value))),
-        created_at=float(payload.get("created_at", time.time())),
-        started_at=payload.get("started_at"),
-        completed_at=payload.get("completed_at"),
-        error_message=payload.get("error_message"),
-        trace_context=payload.get("trace_context"),
-        position_in_queue=int(payload.get("position_in_queue", 0)),
+        request=_request_from_payload(payload.get("request")),
+        item_id=_text_field(payload, "item_id"),
+        status=_status_field(payload),
+        created_at=_number_field(payload, "created_at", time.time(), coerce_float),
+        started_at=_optional_time_field(payload, "started_at"),
+        completed_at=_optional_time_field(payload, "completed_at"),
+        error_message=_optional_text_field(payload, "error_message"),
+        trace_context=_trace_context_field(payload),
+        position_in_queue=_number_field(payload, "position_in_queue", 0, coerce_int),
     )
 
 
@@ -334,15 +454,21 @@ class RedisAudioQueue(IAudioQueue):
             if self._telemetry is not None
             else _null_span_context() as span
         ):
-            item_id = await self._redis.lpop(self._queue_key(guild_id))
-            if item_id is None:
-                await self._redis.srem(self._active_guilds_key(), self._guild_value(guild_id))
-                span.set_attribute("result_code", "empty")
-                await self._record_queue_metrics(guild_id)
-                return None
+            while True:
+                item_id = await self._redis.lpop(self._queue_key(guild_id))
+                if item_id is None:
+                    await self._redis.srem(self._active_guilds_key(), self._guild_value(guild_id))
+                    span.set_attribute("result_code", "empty")
+                    await self._record_queue_metrics(guild_id)
+                    return None
 
-            decoded_item_id = self._decode(item_id)
-            item = await self._load_item(decoded_item_id)
+                decoded_item_id = self._decode(item_id)
+                item = await self._load_item(guild_id, decoded_item_id)
+                if isinstance(item, AudioQueueItem):
+                    break
+                if item is None:
+                    await self._drop_missing_item(guild_id, decoded_item_id)
+
             await self._refresh_positions(guild_id)
             if await self._redis.llen(self._queue_key(guild_id)) == 0:
                 await self._redis.srem(self._active_guilds_key(), self._guild_value(guild_id))
@@ -351,10 +477,16 @@ class RedisAudioQueue(IAudioQueue):
             return item
 
     async def peek_next(self, guild_id: int | None) -> AudioQueueItem | None:
-        item_id = await self._redis.lindex(self._queue_key(guild_id), 0)
-        if item_id is None:
-            return None
-        return await self._load_item(self._decode(item_id))
+        while True:
+            item_id = await self._redis.lindex(self._queue_key(guild_id), 0)
+            if item_id is None:
+                return None
+            decoded_item_id = self._decode(item_id)
+            item = await self._load_item(guild_id, decoded_item_id)
+            if isinstance(item, AudioQueueItem):
+                return item
+            if item is None:
+                await self._drop_missing_item(guild_id, decoded_item_id)
 
     async def get_queue_status(self, guild_id: int | None) -> AudioQueueStatusDTO:
         item_ids = await self._redis.lrange(self._items_key(guild_id), 0, -1)
@@ -362,8 +494,8 @@ class RedisAudioQueue(IAudioQueue):
         kept_ids: list[str] = []
         for raw_item_id in item_ids:
             item_id = self._decode(raw_item_id)
-            item = await self._load_item(item_id)
-            if item is not None:
+            item = await self._load_item(guild_id, item_id)
+            if isinstance(item, AudioQueueItem):
                 kept_ids.append(item_id)
                 items.append(_build_status_dto(item))
         await self._rewrite_item_index(guild_id, kept_ids)
@@ -390,8 +522,8 @@ class RedisAudioQueue(IAudioQueue):
         now = time.time()
         for raw_item_id in item_ids:
             item_id = self._decode(raw_item_id)
-            item = await self._load_item(item_id)
-            if item is None:
+            item = await self._load_item(guild_id, item_id)
+            if not isinstance(item, AudioQueueItem):
                 continue
             keep = item.status in (AudioQueueItemStatus.PENDING, AudioQueueItemStatus.PROCESSING) or (
                 item.completed_at and now - item.completed_at < older_than_seconds
@@ -482,20 +614,45 @@ class RedisAudioQueue(IAudioQueue):
     async def _store_item(self, item: AudioQueueItem, ttl_seconds: int | None = None) -> None:
         await self._redis.set(self._item_key(item.item_id), json.dumps(_item_to_payload(item)), ex=ttl_seconds)
 
-    async def _load_item(self, item_id: str) -> AudioQueueItem | None:
+    async def _load_item(self, guild_id: int | None, item_id: str) -> AudioQueueItem | _Discarded | None:
+        """Load one item, removing it from the guild's lists and storage if it is malformed."""
         payload = await self._redis.get(self._item_key(item_id))
         if payload is None:
             return None
-        return _item_from_payload(json.loads(self._decode(payload)))
+        try:
+            try:
+                document = self._decode(payload)
+            except UnicodeDecodeError:
+                raise _MalformedItemError("payload") from None
+            return _item_from_json(document)
+        except _MalformedItemError as error:
+            logger.error(
+                "[QUEUE] Discarding malformed item %s from guild %s: invalid %s", item_id, guild_id, error.field
+            )
+            # Lists first: stopping halfway leaves an unreferenced key, not a queued id with nothing behind it.
+            await self._redis.lrem(self._queue_key(guild_id), 0, item_id)
+            await self._redis.lrem(self._items_key(guild_id), 0, item_id)
+            await self._redis.delete(self._item_key(item_id))
+            return _Discarded.ITEM
+
+    async def _drop_missing_item(self, guild_id: int | None, item_id: str) -> None:
+        """Remove a queued id whose content expired or was deleted, so it cannot hold the queue."""
+        logger.warning("[QUEUE] Dropping item %s from guild %s: no stored content", item_id, guild_id)
+        await self._redis.lrem(self._queue_key(guild_id), 0, item_id)
+        await self._redis.lrem(self._items_key(guild_id), 0, item_id)
 
     async def _refresh_positions(self, guild_id: int | None) -> None:
         queue_ids = await self._redis.lrange(self._queue_key(guild_id), 0, -1)
+        discarded = 0
         for index, raw_item_id in enumerate(queue_ids):
             item_id = self._decode(raw_item_id)
-            item = await self._load_item(item_id)
+            item = await self._load_item(guild_id, item_id)
+            if isinstance(item, _Discarded):
+                discarded += 1
+                continue
             if item is None:
                 continue
-            item.position_in_queue = index
+            item.position_in_queue = index - discarded
             if item.status == AudioQueueItemStatus.PENDING:
                 await self._store_item(item)
 
@@ -529,7 +686,7 @@ class RedisAudioQueue(IAudioQueue):
     def _guild_from_value(self, value: str) -> int | None:
         return None if value == "noguild" else int(value)
 
-    def _decode(self, value: Any) -> str:
+    def _decode(self, value: object) -> str:
         if isinstance(value, bytes):
             return value.decode("utf-8")
         return str(value)
@@ -603,10 +760,16 @@ class RedisAudioQueue(IAudioQueue):
         if self._telemetry is None:
             return
         queue_ids = await self._redis.lrange(self._queue_key(guild_id), 0, -1)
-        self._telemetry.record_queue_depth(guild_id=guild_id, depth=len(queue_ids))
-        if not queue_ids:
-            return
-        oldest_item = await self._load_item(self._decode(queue_ids[0]))
+        discarded = 0
+        oldest_item: AudioQueueItem | None = None
+        for raw_item_id in queue_ids:
+            item = await self._load_item(guild_id, self._decode(raw_item_id))
+            if isinstance(item, _Discarded):
+                discarded += 1
+                continue
+            oldest_item = item
+            break
+        self._telemetry.record_queue_depth(guild_id=guild_id, depth=len(queue_ids) - discarded)
         if oldest_item is not None:
             self._telemetry.record_queue_age(
                 guild_id=guild_id,
@@ -622,5 +785,5 @@ class _null_span_context:
         del exc_type, exc, tb
         return False
 
-    def set_attribute(self, key: str, value: Any) -> None:
+    def set_attribute(self, key: str, value: AttributeValue) -> None:
         del key, value

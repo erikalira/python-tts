@@ -19,6 +19,7 @@
 #   ./deploy-gcp.sh v1.2.5            deploy a released tag
 #   ./deploy-gcp.sh --wait v1.2.5     wait for its Release workflow first
 #   ./deploy-gcp.sh --rollback        redeploy the recorded previous version
+#   ./deploy-gcp.sh --check           only check the instance (no SSH, no deploy)
 #
 # Exit codes: 0 success, 1 usage or validation failure, 2 remote deploy
 # failure, 3 SSH/IAP connection failure.
@@ -50,6 +51,8 @@ usage() {
 Usage:
   deploy-gcp.sh [options] <release_tag>   Deploy a released tag, e.g. v1.2.5
   deploy-gcp.sh [options] --rollback      Redeploy the recorded previous version
+  deploy-gcp.sh --check                   Only check that gcloud can describe the
+                                          instance and that it is RUNNING
 
 Options:
   --wait          Wait for the tag's Release workflow run to succeed (needs gh)
@@ -77,9 +80,11 @@ project_args=()
 
 check_instance() {
   local status
+  # No stdin: a prompt must fail, not hang. Only stdout is captured: gcloud
+  # warnings and errors go to stderr and must not be read as part of the status.
   if ! status="$(gcloud compute instances describe "${GCP_INSTANCE}" \
-    --zone "${GCP_ZONE}" ${project_args[@]+"${project_args[@]}"} --format='value(status)' 2>&1)"; then
-    fail "Could not describe instance ${GCP_INSTANCE} in ${GCP_ZONE}: ${status}"
+    --zone "${GCP_ZONE}" ${project_args[@]+"${project_args[@]}"} --format='value(status)' </dev/null)"; then
+    fail "Could not describe instance ${GCP_INSTANCE} in ${GCP_ZONE} (see the gcloud error above)."
   fi
   [ "${status}" = "RUNNING" ] || fail "Instance ${GCP_INSTANCE} is ${status}, not RUNNING."
 }
@@ -134,11 +139,12 @@ wait_for_release() {
 }
 
 main() {
-  local wait_release=false target=""
+  local wait_release=false check_only=false target=""
 
   while [ "$#" -gt 0 ]; do
     case "$1" in
       --wait) wait_release=true ;;
+      --check) check_only=true ;;
       -h | --help)
         usage
         exit 0
@@ -155,15 +161,18 @@ main() {
     shift
   done
 
-  [ -n "${target}" ] || {
+  if [ "${check_only}" = true ]; then
+    { [ -z "${target}" ] && [ "${wait_release}" = false ]; } \
+      || fail "--check takes no release tag, --rollback or --wait."
+  elif [ -z "${target}" ]; then
     usage >&2
     exit 1
-  }
+  fi
 
   # Validated here as well as on the host: the value is interpolated into the
   # remote command, so only a strict semantic tag may reach it.
-  if [ "${target}" != "--rollback" ] \
-    && ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "${target}"; then
+  if [ "${check_only}" = false ] && [ "${target}" != "--rollback" ] \
+    && ! printf '%s' "${target}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
     fail "Invalid release tag '${target}'. Expected a semantic tag such as v1.2.5."
   fi
 
@@ -174,6 +183,13 @@ main() {
   # DEPLOY_USER prefixes the gcloud target: a leading '-' would be read as a flag.
   (LC_ALL=C && [[ "${DEPLOY_USER}" =~ ^[A-Za-z_][A-Za-z0-9._-]*$ ]]) \
     || fail "DEPLOY_USER '${DEPLOY_USER}' is not a plain account name (letters, digits, '.', '_', '-')."
+
+  if [ "${check_only}" = true ]; then
+    check_instance
+    log "Instance ${GCP_INSTANCE} (${GCP_ZONE}) is RUNNING."
+    return 0
+  fi
+
   check_ssh_key
 
   if [ "${wait_release}" = true ]; then

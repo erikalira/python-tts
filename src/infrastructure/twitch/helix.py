@@ -12,10 +12,10 @@ import asyncio
 import logging
 import re
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any, Protocol
+from typing import Protocol
 
 import aiohttp
 
@@ -25,6 +25,7 @@ from src.application.stream_notifications import (
     LiveStream,
     StatusBatch,
 )
+from src.core.parsed_values import is_json_array, is_json_object, require_json_object
 
 logger = logging.getLogger(__name__)
 
@@ -50,7 +51,7 @@ class TransportError(Exception):
 @dataclass(frozen=True, slots=True)
 class HttpResponse:
     status: int
-    body: Any = None
+    body: object = None
 
 
 class HttpTransport(Protocol):
@@ -95,6 +96,7 @@ class AiohttpTransport:
                 data=dict(form) if form else None,
                 timeout=aiohttp.ClientTimeout(total=timeout_seconds),
             ) as response:
+                body: object
                 try:
                     body = await response.json(content_type=None)
                 except (aiohttp.ContentTypeError, ValueError):
@@ -134,7 +136,7 @@ class TwitchStreamStatusProvider:
         client_id: str,
         client_secret: str,
         transport: HttpTransport | None = None,
-        clock: Any = time.monotonic,
+        clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self._client_id = client_id
         self._client_secret = client_secret
@@ -161,10 +163,10 @@ class TwitchStreamStatusProvider:
             logger.warning("[TWITCH] Channel lookup failed: %s", failure.reason)
             return ChannelLookup.unavailable()
 
-        users = body.get("data") if isinstance(body, dict) else None
-        if not isinstance(users, list) or not users:
+        users = body.get("data") if is_json_object(body) else None
+        if not is_json_array(users) or not users:
             return ChannelLookup.not_found()
-        user = users[0]
+        user = require_json_object(users[0])
         user_id, display_name = user.get("id"), user.get("display_name") or user.get("login")
         if not user_id or not display_name:
             return ChannelLookup.not_found()
@@ -187,8 +189,8 @@ class TwitchStreamStatusProvider:
             except _ProviderFailure as failure:
                 return StatusBatch.failure(failure.reason)
 
-            entries = body.get("data") if isinstance(body, dict) else None
-            if not isinstance(entries, list):
+            entries = body.get("data") if is_json_object(body) else None
+            if not is_json_array(entries):
                 return StatusBatch.failure("unexpected response")
             for entry in entries:
                 stream = self._to_live_stream(entry)
@@ -198,7 +200,7 @@ class TwitchStreamStatusProvider:
 
     # -- HTTP --------------------------------------------------------------- #
 
-    async def _get(self, path: str, params: list[tuple[str, str]]) -> Any:
+    async def _get(self, path: str, params: list[tuple[str, str]]) -> object:
         """GET a Helix path; refresh the token and retry once on a 401."""
         for attempt in (1, 2):
             token = await self._access_token(force_refresh=attempt == 2)
@@ -241,7 +243,7 @@ class TwitchStreamStatusProvider:
             if response.status != 200:
                 raise _ProviderFailure(f"http {response.status}")
 
-            body = response.body if isinstance(response.body, dict) else {}
+            body: dict[str, object] = response.body if is_json_object(response.body) else {}
             token = body.get("access_token")
             expires_in = body.get("expires_in")
             if not isinstance(token, str) or not token or not isinstance(expires_in, (int, float)):
@@ -251,8 +253,8 @@ class TwitchStreamStatusProvider:
             return token
 
     @staticmethod
-    def _to_live_stream(entry: Any) -> LiveStream | None:
-        if not isinstance(entry, dict) or entry.get("type", "live") != "live":
+    def _to_live_stream(entry: object) -> LiveStream | None:
+        if not is_json_object(entry) or entry.get("type", "live") != "live":
             return None
         user_id, login = entry.get("user_id"), entry.get("user_login")
         if not user_id or not login:

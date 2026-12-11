@@ -49,9 +49,10 @@ Deploys are manual and run from the maintainer's machine. Nothing deploys on
 push, and the `Deploy Cloud VM` workflow's real-deploy mode is not used (see
 [GitHub Actions](#github-actions)).
 
-Prerequisites on the local machine: `gcloud` authenticated (`gcloud auth login`),
-`gh` authenticated (`gh auth login`), and an IAM role that allows IAP tunneling
-(see [Access](#access)).
+Prerequisites on the local machine: `gcloud` authenticated (`gcloud auth login`)
+with a project selected (`gcloud config set project <project-id>`, or
+`GCP_PROJECT`), `gh` authenticated (`gh auth login`), and an IAM role that allows
+IAP tunneling (see [Access](#access)).
 
 ### Release a new version
 
@@ -65,13 +66,16 @@ Bump `src/__version__.py` and merge to `main` first. The tag must be
 
 `release.sh` checks that you are on a clean `main` level with `origin/main`,
 that **CI is green on that commit**, that the tag is new locally and on
-`origin`, that it matches `__version__`, and that `gh`, `gcloud` and the SSH key
-(see [Access](#access)) are ready. CI is green when every workflow run
-triggered by the push of that commit (`gh run list --commit <sha> --event push`)
-is `completed` with `success`, `skipped` or `neutral`, and there is at least
-one. It does not wait: if a run is still going it stops with the run's link, so
-retry once it finishes; a failed run must be fixed on `main` first. Workflows
-filtered by `paths` that did not trigger are simply absent. The one exception is
+`origin`, that it matches `__version__`, and that `gh`, `gcloud`, the SSH key
+(see [Access](#access)) and the deploy target are ready. The target check runs
+`deploy-gcp.sh --check`, which must describe the instance and find it `RUNNING`;
+it does not open SSH or prove that IAP tunneling works. CI is green when every
+workflow run triggered by the push of that commit
+(`gh run list --commit <sha> --event push`) is `completed` with `success`,
+`skipped` or `neutral`, and there is at least one. It does not wait: if a run is
+still going it stops with the run's link, so retry once it finishes; a failed
+run must be fixed on `main` first. Workflows filtered by `paths` that did not
+trigger are simply absent. The one exception is
 `Deploy Discord Bot to Windows Server`: it is a deploy on a self-hosted runner,
 not a gate, so its run is ignored (everything else stays fail-closed). Runs
 register asynchronously, so wait about a minute after the merge before running
@@ -82,6 +86,9 @@ several times per deploy.
 Once the checks pass, `release.sh` pushes the tag and runs
 `deploy-gcp.sh --wait`: wait for the `Release` workflow, deploy over IAP, print
 `/health`.
+
+`./scripts/deploy/deploy-gcp.sh --check` can be run on its own. It does not open
+SSH, so it does not prove that IAP tunneling works.
 
 Break-glass when the CI gate blocks a release you accept (there is no code
 bypass): first try `gh run rerun <run-id>` for a flaky run; otherwise tag and
@@ -137,7 +144,7 @@ Run it by hand through an IAP shell if you ever need to
 
 | Code | Meaning |
 | --- | --- |
-| 0 | Deployed, `/health` answered |
+| 0 | Deployed, `/health` answered (`--check`: instance is `RUNNING`) |
 | 1 | Usage or validation failure (bad tag, missing `gcloud`/`gh`) |
 | 2 | `vm-deploy.sh` failed or `/health` is not answering: run `--rollback` |
 | 3 | SSH through IAP failed: see [Access troubleshooting](#access) |

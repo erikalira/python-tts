@@ -108,6 +108,22 @@ async def test_redis_queue_expires_completed_items_and_rewrites_history(redis_qu
 @pytest.mark.asyncio
 @pytest.mark.integration
 @pytest.mark.redis
+@pytest.mark.parametrize("operation", ["dequeue", "peek_next"])
+async def test_redis_queue_skips_a_head_without_stored_content(redis_queue: RedisAudioQueue, operation: str):
+    await redis_queue.enqueue(_build_item(text="gone", guild_id=3, member_id=30, item_id="item-gone"))
+    await redis_queue.enqueue(_build_item(text="kept", guild_id=3, member_id=30, item_id="item-kept"))
+    await redis_queue._redis.delete(redis_queue._item_key("item-gone"))
+
+    item = await getattr(redis_queue, operation)(3)
+
+    assert item is not None
+    assert item.item_id == "item-kept"
+    assert await redis_queue.get_item_position("item-gone") == -1
+
+
+@pytest.mark.asyncio
+@pytest.mark.integration
+@pytest.mark.redis
 async def test_redis_queue_uses_real_lock_and_processing_lease_semantics(redis_queue: RedisAudioQueue):
     assert await redis_queue.acquire_guild_lock(42, "worker-a", ttl_seconds=5) is True
     assert await redis_queue.acquire_guild_lock(42, "worker-b", ttl_seconds=5) is False

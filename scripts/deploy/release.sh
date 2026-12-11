@@ -4,10 +4,9 @@
 #
 # Runs on the maintainer's machine:
 #
-#   1. pre-flight: on main, clean tree, level with origin/main, every push CI
-#      run on that commit finished green (no waiting: retry once it is done),
-#      the tag is new and matches src/__version__.py, and gh/gcloud and the
-#      SSH key (GCP_SSH_KEY_FILE) are ready;
+#   1. pre-flight: on main, clean tree, level with origin/main, push CI green,
+#      the tag is new and matches src/__version__.py, gh/gcloud authenticated,
+#      the instance RUNNING and the SSH key (GCP_SSH_KEY_FILE) ready;
 #   2. creates and pushes the tag, which starts the Release workflow;
 #   3. hands over to deploy-gcp.sh --wait, which waits for that workflow,
 #      deploys over IAP and prints /health (or the rollback command).
@@ -116,6 +115,10 @@ preflight() {
   command -v gh >/dev/null 2>&1 || fail "'gh' is required to wait for the Release workflow."
   command -v gcloud >/dev/null 2>&1 || fail "'gcloud' is required to deploy through IAP."
   gh auth status >/dev/null 2>&1 || fail "gh is not authenticated. Run 'gh auth login'."
+  # Same lookup the deploy makes, so a missing login, project or instance fails
+  # before the tag exists. Its error text is left visible.
+  "${SCRIPT_DIR}/deploy-gcp.sh" --check \
+    || fail "The deploy target check failed (see above). Nothing was tagged."
 
   cd "${REPO_ROOT}"
 
