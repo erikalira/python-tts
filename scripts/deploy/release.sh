@@ -63,6 +63,8 @@ preflight() {
   command -v gh >/dev/null 2>&1 || fail "'gh' is required to wait for the Release workflow."
   command -v gcloud >/dev/null 2>&1 || fail "'gcloud' is required to deploy through IAP."
   gh auth status >/dev/null 2>&1 || fail "gh is not authenticated. Run 'gh auth login'."
+  # No stdin: a hidden re-authentication prompt must fail, not hang.
+  gcloud auth print-access-token </dev/null >/dev/null 2>&1 || fail "gcloud is not authenticated. Run 'gcloud auth login'."
 
   cd "${REPO_ROOT}"
 
