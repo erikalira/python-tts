@@ -138,9 +138,7 @@ def test_running_instance_is_checked_before_tag_and_push(tmp_path: Path) -> None
         ("deploy-gcp.sh", ("--rollback",)),
     ],
 )
-def test_gcloud_warning_does_not_hide_running_status(
-    tmp_path: Path, script_name: str, args: tuple[str, ...]
-) -> None:
+def test_gcloud_warning_does_not_hide_running_status(tmp_path: Path, script_name: str, args: tuple[str, ...]) -> None:
     result, calls = _run_script(tmp_path, script_name, *args, STUB_WARNING="WARNING: something harmless")
 
     assert result.returncode == 0, result.stderr
