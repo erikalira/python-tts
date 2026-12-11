@@ -42,6 +42,7 @@ case "$*" in
   "compute instances describe "*)
     if read -r _; then echo "stdin=open" >> "$CALLS"; else echo "stdin=closed" >> "$CALLS"; fi
     [ -z "${STUB_ERROR:-}" ] || { echo "$STUB_ERROR" >&2; exit 1; }
+    [ -z "${STUB_WARNING:-}" ] || echo "$STUB_WARNING" >&2
     echo "${STUB_STATUS:-RUNNING}"
     ;;
 esac
@@ -126,6 +127,24 @@ def test_running_instance_is_checked_before_tag_and_push(tmp_path: Path) -> None
     assert result.returncode == 0, result.stderr
     assert calls.index(DESCRIBE) < calls.index("git tag v9.9.9 abc1234")
     assert "git push origin refs/tags/v9.9.9" in calls
+
+
+@pytest.mark.parametrize(
+    ("script_name", "args"),
+    [
+        ("release.sh", ("--yes", "v9.9.9")),
+        ("deploy-gcp.sh", ("--check",)),
+        ("deploy-gcp.sh", ("v9.9.9",)),
+        ("deploy-gcp.sh", ("--rollback",)),
+    ],
+)
+def test_gcloud_warning_does_not_hide_running_status(
+    tmp_path: Path, script_name: str, args: tuple[str, ...]
+) -> None:
+    result, calls = _run_script(tmp_path, script_name, *args, STUB_WARNING="WARNING: something harmless")
+
+    assert result.returncode == 0, result.stderr
+    assert DESCRIBE in calls
 
 
 def test_instance_lookup_gets_no_stdin(tmp_path: Path) -> None:
