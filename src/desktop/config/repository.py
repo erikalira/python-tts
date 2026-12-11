@@ -4,9 +4,10 @@
 import json
 import logging
 import os
+from collections.abc import Mapping
 from pathlib import Path
-from typing import Any
 
+from src.core.parsed_values import coerce_int, is_json_object
 from src.core.timeouts import DEFAULT_DESKTOP_HTTP_REQUEST_TIMEOUT_SECONDS
 
 from .models import (
@@ -38,8 +39,8 @@ class ConfigurationRepository:
 
         try:
             with open(self._config_file, encoding="utf-8") as file:
-                data = json.load(file)
-            if not isinstance(data, dict):
+                data: object = json.load(file)
+            if not is_json_object(data):
                 raise ValueError("Desktop configuration root must be an object")
 
             return DesktopAppConfig(
@@ -65,9 +66,11 @@ class ConfigurationRepository:
                     local_tts_enabled=bool(data.get("local_tts_enabled", False)),
                 ),
                 network=NetworkConfig(
-                    request_timeout=int(data.get("request_timeout", DEFAULT_DESKTOP_HTTP_REQUEST_TIMEOUT_SECONDS)),
+                    request_timeout=coerce_int(
+                        data.get("request_timeout", DEFAULT_DESKTOP_HTTP_REQUEST_TIMEOUT_SECONDS)
+                    ),
                     user_agent=str(data.get("user_agent", "DesktopApp/2.0")),
-                    max_text_length=int(data.get("max_text_length", 500)),
+                    max_text_length=coerce_int(data.get("max_text_length", 500)),
                 ),
             )
         except Exception as exc:
@@ -76,7 +79,7 @@ class ConfigurationRepository:
 
     @staticmethod
     def _get_env_or_file_value(
-        data: dict[str, Any],
+        data: Mapping[str, object],
         file_key: str,
         env_key: str,
         default: object = None,
@@ -88,11 +91,11 @@ class ConfigurationRepository:
         return os.getenv(env_key, default)
 
     @classmethod
-    def _get_str_value(cls, data: dict[str, Any], file_key: str, env_key: str, default: str) -> str:
+    def _get_str_value(cls, data: Mapping[str, object], file_key: str, env_key: str, default: str) -> str:
         return str(cls._get_env_or_file_value(data, file_key, env_key, default))
 
     @classmethod
-    def _get_optional_str_value(cls, data: dict[str, Any], file_key: str, env_key: str) -> str | None:
+    def _get_optional_str_value(cls, data: Mapping[str, object], file_key: str, env_key: str) -> str | None:
         value = cls._get_env_or_file_value(data, file_key, env_key)
         if value is None:
             return None
@@ -100,7 +103,7 @@ class ConfigurationRepository:
         return text if text else None
 
     @classmethod
-    def _get_int_value(cls, data: dict[str, Any], file_key: str, env_key: str, default: int) -> int:
+    def _get_int_value(cls, data: Mapping[str, object], file_key: str, env_key: str, default: int) -> int:
         return int(str(cls._get_env_or_file_value(data, file_key, env_key, default)))
 
     def save(self, config: DesktopAppConfig) -> bool:
