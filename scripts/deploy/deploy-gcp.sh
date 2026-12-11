@@ -172,7 +172,7 @@ main() {
   # Validated here as well as on the host: the value is interpolated into the
   # remote command, so only a strict semantic tag may reach it.
   if [ "${check_only}" = false ] && [ "${target}" != "--rollback" ] \
-    && ! printf '%s' "${target}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+    && ! grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "${target}"; then
     fail "Invalid release tag '${target}'. Expected a semantic tag such as v1.2.5."
   fi
 
