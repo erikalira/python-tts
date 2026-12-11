@@ -10,6 +10,7 @@ import discord
 
 from src.application.dto import DiscordVoiceChannelCacheStatsDTO
 from src.core.entities import AudioFile
+from src.core.exceptions import VoiceConnectionError, VoicePermissionError
 from src.core.interfaces import IVoiceChannel, IVoiceChannelRepository
 from src.core.timeouts import (
     DEFAULT_BOT_TTS_PLAYBACK_TIMEOUT_SECONDS,
@@ -119,7 +120,8 @@ class DiscordVoiceChannel(IVoiceChannel):
                     with suppress(discord.errors.ClientException, Exception):
                         await active_client.disconnect(force=True)
                 self._voice_client = None
-                raise RuntimeError(f"Failed to connect to voice channel: {e}") from e
+                error_type = VoicePermissionError if isinstance(e, discord.Forbidden) else VoiceConnectionError
+                raise error_type(f"Failed to connect to voice channel: {e}") from e
 
     async def disconnect(self) -> None:
         """Disconnect from the voice channel."""
@@ -147,7 +149,8 @@ class DiscordVoiceChannel(IVoiceChannel):
                 await self.connect()
             except Exception as e:
                 logger.error(f"[VOICE_CHANNEL] Failed to reconnect: {e}")
-                raise RuntimeError("Failed to reconnect to voice channel") from e
+                error_type = VoicePermissionError if isinstance(e, VoicePermissionError) else VoiceConnectionError
+                raise error_type("Failed to reconnect to voice channel") from e
             voice_client = self._sync_voice_client()
 
         logger.debug(f"[VOICE_CHANNEL] Voice client is connected, preparing to play audio: {audio.path}")
@@ -198,9 +201,14 @@ class DiscordVoiceChannel(IVoiceChannel):
 
             source = discord.FFmpegPCMAudio(audio.path, executable=ffmpeg_executable)
             if not voice_client:
-                raise RuntimeError("Voice client unavailable after connection")
+                raise VoiceConnectionError("Voice client unavailable after connection")
 
-            voice_client.play(source, after=audio_finished_callback)
+            try:
+                voice_client.play(source, after=audio_finished_callback)
+            except Exception as e:
+                if voice_client.is_connected():
+                    raise
+                raise VoiceConnectionError(str(e)) from e
             startup_ms = (time.perf_counter() - play_audio_started_at) * 1000
             logger.debug(
                 "[VOICE_CHANNEL] Audio queued for playback, waiting for discord.py callback... | startup_ms=%.2f",
@@ -219,7 +227,8 @@ class DiscordVoiceChannel(IVoiceChannel):
 
                 # If there was an error in the callback, raise it
                 if playback_error:
-                    raise RuntimeError(f"Audio playback error: {playback_error}")
+                    error_type = RuntimeError if voice_client.is_connected() else VoiceConnectionError
+                    raise error_type(f"Audio playback error: {playback_error}")
 
             except TimeoutError:
                 logger.warning(

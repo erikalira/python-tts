@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 import logging
 import time
+from dataclasses import dataclass
+from typing import NamedTuple
 
 from src.application.dto import (
     SPEAK_RESULT_CROSS_GUILD_CHANNEL,
@@ -22,14 +24,40 @@ from src.application.dto import (
 from src.application.runtime_telemetry import NullRuntimeSpanContext, RuntimeSpan, RuntimeTelemetry
 from src.application.telemetry import BotRuntimeTelemetry, NoOpBotRuntimeTelemetry
 from src.application.voice_channel_resolution import VoiceChannelResolutionService
-from src.core.entities import AudioQueueItem, TTSConfig
-from src.core.interfaces import IAudioFileCleanup, IAudioQueue, IConfigRepository, ITTSEngine
+from src.core.entities import AudioFile, AudioQueueItem, TTSConfig
+from src.core.exceptions import VoiceConnectionError, VoicePermissionError
+from src.core.interfaces import IAudioFileCleanup, IAudioQueue, IConfigRepository, ITTSEngine, IVoiceChannel
 from src.core.timeouts import (
     DEFAULT_BOT_TTS_GENERATION_TIMEOUT_SECONDS,
     DEFAULT_BOT_TTS_PLAYBACK_TIMEOUT_SECONDS,
 )
 
 logger = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class _Failure:
+    """Why a queue item failed, as needed to record it."""
+
+    code: str
+    error_detail: str
+    otel_engine: str
+    timed_out: bool = False
+    cause: Exception | None = None
+
+
+class _Generation(NamedTuple):
+    audio: AudioFile
+    config: TTSConfig
+    config_load_ms: float
+    generation_ms: float
+
+
+class _Playback(NamedTuple):
+    connect_ms: float
+    member_validation_status: str
+    member_validation_ms: float
+    playback_ms: float
 
 
 class TTSQueueOrchestrator:
@@ -104,280 +132,39 @@ class TTSQueueOrchestrator:
             else NullRuntimeSpanContext() as processing_span
         ):
             try:
-                if not request.guild_id:
-                    error = "Guild ID was not provided - server isolation failed"
-                    item.mark_failed(error)
-                    await self._audio_queue.update_item(item)
-                    self._record_failed_queue_item(
-                        item=item,
-                        code=SPEAK_RESULT_MISSING_GUILD_ID,
-                        processing_span=processing_span,
-                    )
-                    return SpeakTextResult(
-                        success=False,
-                        code=SPEAK_RESULT_MISSING_GUILD_ID,
-                        queued=True,
-                        item_id=item.item_id,
-                        error_detail=error,
-                    )
-
                 resolution_started_at = time.perf_counter()
-                resolution = await self._voice_channel_resolution.resolve_for_request(request)
+                voice_channel = await self._resolve_voice_channel(item)
                 resolution_ms = (time.perf_counter() - resolution_started_at) * 1000
-                if not resolution:
-                    error = "Bot could not find your voice channel"
-                    item.mark_failed(error)
-                    await self._audio_queue.update_item(item)
-                    self._record_failed_queue_item(
-                        item=item,
-                        code=SPEAK_RESULT_VOICE_CHANNEL_NOT_FOUND,
-                        processing_span=processing_span,
-                    )
-                    return SpeakTextResult(
-                        success=False,
-                        code=SPEAK_RESULT_VOICE_CHANNEL_NOT_FOUND,
-                        queued=True,
-                        item_id=item.item_id,
-                        error_detail=error,
-                    )
+                if isinstance(voice_channel, _Failure):
+                    return await self._record_failure(item, voice_channel, processing_span)
 
-                voice_channel = resolution.channel
-                channel_guild_id = voice_channel.get_guild_id()
-                if channel_guild_id != request.guild_id:
-                    error = "Voice channel belongs to a different server"
-                    item.mark_failed(error)
-                    await self._audio_queue.update_item(item)
-                    self._record_failed_queue_item(
-                        item=item,
-                        code=SPEAK_RESULT_CROSS_GUILD_CHANNEL,
-                        processing_span=processing_span,
-                    )
-                    return SpeakTextResult(
-                        success=False,
-                        code=SPEAK_RESULT_CROSS_GUILD_CHANNEL,
-                        queued=True,
-                        item_id=item.item_id,
-                        error_detail=error,
-                    )
+                generation = await self._generate_audio(item)
+                if isinstance(generation, _Failure):
+                    return await self._record_failure(item, generation, processing_span)
+                audio = generation.audio
 
-                config_started_at = time.perf_counter()
-                config = await self._config_repository.load_config_async(request.guild_id, user_id=request.member_id)
-                config_load_ms = (time.perf_counter() - config_started_at) * 1000
-                config = self._apply_request_override(config, request.config_override)
-                telemetry_engine = self._resolve_engine_name(item)
-                try:
-                    generation_started_at = time.perf_counter()
-                    with (
-                        self._otel_runtime.start_internal_span(
-                            "tts_engine.generate_audio",
-                            attributes={"guild_id": str(request.guild_id), "engine": config.engine},
-                        )
-                        if self._otel_runtime is not None
-                        else NullRuntimeSpanContext() as generate_span
-                    ):
-                        audio = await asyncio.wait_for(
-                            self._tts_engine.generate_audio(request.text, config),
-                            timeout=self._generation_timeout_seconds,
-                        )
-                        generate_span.set_attribute("result_code", "ok")
-                    generation_ms = (time.perf_counter() - generation_started_at) * 1000
-                except TimeoutError:
-                    error = "Tempo limite excedido durante geracao do audio"
-                    item.mark_failed(error)
-                    await self._audio_queue.update_item(item)
-                    processing_span.set_attribute("result_code", SPEAK_RESULT_GENERATION_TIMEOUT)
-                    processing_span.set_attribute("timeout_flag", True)
-                    self._telemetry.record_processing_result(
-                        item=item,
-                        success=False,
-                        code=SPEAK_RESULT_GENERATION_TIMEOUT,
-                        engine=telemetry_engine,
-                    )
-                    if self._otel_runtime is not None:
-                        self._otel_runtime.record_queue_item_processed(
-                            guild_id=request.guild_id,
-                            engine=config.engine,
-                            result_code=SPEAK_RESULT_GENERATION_TIMEOUT,
-                            success=False,
-                            timeout_flag=True,
-                        )
-                    logger.warning(
-                        "[QUEUE_ORCHESTRATOR] Audio generation timed out for item %s after %ss",
-                        item.item_id,
-                        self._generation_timeout_seconds,
-                    )
-                    return SpeakTextResult(
-                        success=False,
-                        code=SPEAK_RESULT_GENERATION_TIMEOUT,
-                        queued=True,
-                        item_id=item.item_id,
-                        error_detail=error,
-                    )
+                playback = await self._verify_member_and_play(item, voice_channel, generation)
+                if isinstance(playback, _Failure):
+                    return await self._record_failure(item, playback, processing_span)
 
-                connect_ms = 0.0
-                if not voice_channel.is_connected():
-                    connect_started_at = time.perf_counter()
-                    await voice_channel.connect()
-                    connect_ms = (time.perf_counter() - connect_started_at) * 1000
-
-                member_validation_status = "not_needed"
-                member_validation_ms = 0.0
-                if request.member_id is not None:
-                    member_validation_started_at = time.perf_counter()
-                    if not await self._voice_channel_resolution.is_member_in_channel(request.member_id, voice_channel):
-                        error = "You left the voice channel"
-                        item.mark_failed(error)
-                        await self._audio_queue.update_item(item)
-                        self._record_failed_queue_item(
-                            item=item,
-                            code=SPEAK_RESULT_USER_LEFT_CHANNEL,
-                            processing_span=processing_span,
-                        )
-                        return SpeakTextResult(
-                            success=False,
-                            code=SPEAK_RESULT_USER_LEFT_CHANNEL,
-                            queued=True,
-                            item_id=item.item_id,
-                            error_detail=error,
-                        )
-                    member_validation_ms = (time.perf_counter() - member_validation_started_at) * 1000
-                    member_validation_status = "executed"
-
-                try:
-                    playback_started_at = time.perf_counter()
-                    with (
-                        self._otel_runtime.start_internal_span(
-                            "tts_engine.play_audio",
-                            attributes={"guild_id": str(request.guild_id), "engine": config.engine},
-                        )
-                        if self._otel_runtime is not None
-                        else NullRuntimeSpanContext() as playback_span
-                    ):
-                        await asyncio.wait_for(voice_channel.play_audio(audio), timeout=self._playback_timeout_seconds)
-                        playback_span.set_attribute("result_code", "ok")
-                    item.mark_completed()
-                    await self._audio_queue.update_item(item)
-                    playback_ms = (time.perf_counter() - playback_started_at) * 1000
-                    total_processing_ms = (time.perf_counter() - processing_started_at) * 1000
-                    logger.info(
-                        "[QUEUE_ORCHESTRATOR] Item %s processed | guild_id=%s | engine=%s | resolution_ms=%.2f | config_load_ms=%.2f | generation_ms=%.2f | connect_ms=%.2f | member_validation=%s | member_validation_ms=%.2f | playback_ms=%.2f | total_processing_ms=%.2f",
-                        item.item_id,
-                        request.guild_id,
-                        config.engine,
-                        resolution_ms,
-                        config_load_ms,
-                        generation_ms,
-                        connect_ms,
-                        member_validation_status,
-                        member_validation_ms,
-                        playback_ms,
-                        total_processing_ms,
-                    )
-                    processing_span.set_attribute("result_code", SPEAK_RESULT_OK)
-                    processing_span.set_attribute("timeout_flag", False)
-                    self._telemetry.record_processing_result(
-                        item=item,
-                        success=True,
-                        code=SPEAK_RESULT_OK,
-                        engine=telemetry_engine,
-                    )
-                    if self._otel_runtime is not None:
-                        self._otel_runtime.record_queue_item_processed(
-                            guild_id=request.guild_id,
-                            engine=config.engine,
-                            result_code=SPEAK_RESULT_OK,
-                            success=True,
-                            timeout_flag=False,
-                        )
-                        if item.completed_at is not None:
-                            self._otel_runtime.record_enqueue_to_playback_latency(
-                                guild_id=request.guild_id,
-                                engine=config.engine,
-                                latency_seconds=item.completed_at - item.created_at,
-                            )
-                    return SpeakTextResult(
-                        success=True,
-                        code=SPEAK_RESULT_OK,
-                        queued=False,
-                        item_id=item.item_id,
-                    )
-                except TimeoutError:
-                    error = "Tempo limite excedido durante reproducao"
-                    item.mark_failed(error)
-                    await self._audio_queue.update_item(item)
-                    processing_span.set_attribute("result_code", SPEAK_RESULT_PLAYBACK_TIMEOUT)
-                    processing_span.set_attribute("timeout_flag", True)
-                    self._telemetry.record_processing_result(
-                        item=item,
-                        success=False,
-                        code=SPEAK_RESULT_PLAYBACK_TIMEOUT,
-                        engine=telemetry_engine,
-                    )
-                    if self._otel_runtime is not None:
-                        self._otel_runtime.record_queue_item_processed(
-                            guild_id=request.guild_id,
-                            engine=config.engine,
-                            result_code=SPEAK_RESULT_PLAYBACK_TIMEOUT,
-                            success=False,
-                            timeout_flag=True,
-                        )
-                    logger.warning(
-                        "[QUEUE_ORCHESTRATOR] Audio playback timed out for item %s after %ss",
-                        item.item_id,
-                        self._playback_timeout_seconds,
-                    )
-                    return SpeakTextResult(
-                        success=False,
-                        code=SPEAK_RESULT_PLAYBACK_TIMEOUT,
-                        queued=True,
-                        item_id=item.item_id,
-                        error_detail=error,
-                    )
+                total_processing_ms = (time.perf_counter() - processing_started_at) * 1000
+                logger.info(
+                    "[QUEUE_ORCHESTRATOR] Item %s processed | guild_id=%s | engine=%s | resolution_ms=%.2f | config_load_ms=%.2f | generation_ms=%.2f | connect_ms=%.2f | member_validation=%s | member_validation_ms=%.2f | playback_ms=%.2f | total_processing_ms=%.2f",
+                    item.item_id,
+                    request.guild_id,
+                    generation.config.engine,
+                    resolution_ms,
+                    generation.config_load_ms,
+                    generation.generation_ms,
+                    playback.connect_ms,
+                    playback.member_validation_status,
+                    playback.member_validation_ms,
+                    playback.playback_ms,
+                    total_processing_ms,
+                )
+                return self._record_success(item, generation.config.engine, processing_span)
             except Exception as exc:
-                error_msg = str(exc)
-                item.mark_failed(error_msg)
-                await self._audio_queue.update_item(item)
-
-                error_lower = error_msg.lower()
-                if (
-                    "4017" in error_lower
-                    or "dave" in error_lower
-                    or "not connected" in error_lower
-                    or "connection" in error_lower
-                ):
-                    code = SPEAK_RESULT_VOICE_CONNECTION_FAILED
-                elif "permission" in error_lower:
-                    code = SPEAK_RESULT_VOICE_PERMISSION_DENIED
-                else:
-                    code = SPEAK_RESULT_UNKNOWN_ERROR
-
-                self._telemetry.record_processing_result(
-                    item=item,
-                    success=False,
-                    code=code,
-                    engine=self._resolve_engine_name(item),
-                )
-                processing_span.set_attribute("result_code", code)
-                processing_span.set_attribute(
-                    "timeout_flag",
-                    code in {SPEAK_RESULT_GENERATION_TIMEOUT, SPEAK_RESULT_PLAYBACK_TIMEOUT},
-                )
-                if self._otel_runtime is not None:
-                    self._otel_runtime.mark_span_error(processing_span, exc)
-                    self._otel_runtime.record_queue_item_processed(
-                        guild_id=request.guild_id,
-                        engine=self._resolve_engine_name(item),
-                        result_code=code,
-                        success=False,
-                        timeout_flag=code in {SPEAK_RESULT_GENERATION_TIMEOUT, SPEAK_RESULT_PLAYBACK_TIMEOUT},
-                    )
-                return SpeakTextResult(
-                    success=False,
-                    code=code,
-                    queued=True,
-                    item_id=item.item_id,
-                    error_detail=error_msg,
-                )
+                return await self._record_failure(item, self._classify_error(item, exc), processing_span)
             finally:
                 if audio:
                     try:
@@ -388,6 +175,208 @@ class TTSQueueOrchestrator:
                             audio.path,
                             cleanup_error,
                         )
+
+    async def _resolve_voice_channel(self, item: AudioQueueItem) -> IVoiceChannel | _Failure:
+        request = item.request
+        engine = self._resolve_engine_name(item)
+        if not request.guild_id:
+            return _Failure(
+                code=SPEAK_RESULT_MISSING_GUILD_ID,
+                error_detail="Guild ID was not provided - server isolation failed",
+                otel_engine=engine,
+            )
+
+        resolution = await self._voice_channel_resolution.resolve_for_request(request)
+        if not resolution:
+            return _Failure(
+                code=SPEAK_RESULT_VOICE_CHANNEL_NOT_FOUND,
+                error_detail="Bot could not find your voice channel",
+                otel_engine=engine,
+            )
+
+        if resolution.channel.get_guild_id() != request.guild_id:
+            return _Failure(
+                code=SPEAK_RESULT_CROSS_GUILD_CHANNEL,
+                error_detail="Voice channel belongs to a different server",
+                otel_engine=engine,
+            )
+
+        return resolution.channel
+
+    async def _generate_audio(self, item: AudioQueueItem) -> _Generation | _Failure:
+        request = item.request
+        config_started_at = time.perf_counter()
+        config = await self._config_repository.load_config_async(request.guild_id, user_id=request.member_id)
+        config_load_ms = (time.perf_counter() - config_started_at) * 1000
+        config = self._apply_request_override(config, request.config_override)
+        try:
+            generation_started_at = time.perf_counter()
+            with (
+                self._otel_runtime.start_internal_span(
+                    "tts_engine.generate_audio",
+                    attributes={"guild_id": str(request.guild_id), "engine": config.engine},
+                )
+                if self._otel_runtime is not None
+                else NullRuntimeSpanContext() as generate_span
+            ):
+                audio = await asyncio.wait_for(
+                    self._tts_engine.generate_audio(request.text, config),
+                    timeout=self._generation_timeout_seconds,
+                )
+                generate_span.set_attribute("result_code", "ok")
+            generation_ms = (time.perf_counter() - generation_started_at) * 1000
+        except TimeoutError:
+            logger.warning(
+                "[QUEUE_ORCHESTRATOR] Audio generation timed out for item %s after %ss",
+                item.item_id,
+                self._generation_timeout_seconds,
+            )
+            return _Failure(
+                code=SPEAK_RESULT_GENERATION_TIMEOUT,
+                error_detail="Tempo limite excedido durante geracao do audio",
+                otel_engine=config.engine,
+                timed_out=True,
+            )
+
+        return _Generation(audio, config, config_load_ms, generation_ms)
+
+    async def _verify_member_and_play(
+        self,
+        item: AudioQueueItem,
+        voice_channel: IVoiceChannel,
+        generation: _Generation,
+    ) -> _Playback | _Failure:
+        """Connect if needed, confirm the requester is still there, play and mark the item completed."""
+        request = item.request
+        connect_ms = 0.0
+        if not voice_channel.is_connected():
+            connect_started_at = time.perf_counter()
+            await voice_channel.connect()
+            connect_ms = (time.perf_counter() - connect_started_at) * 1000
+
+        member_validation_status = "not_needed"
+        member_validation_ms = 0.0
+        if request.member_id is not None:
+            member_validation_started_at = time.perf_counter()
+            if not await self._voice_channel_resolution.is_member_in_channel(request.member_id, voice_channel):
+                return _Failure(
+                    code=SPEAK_RESULT_USER_LEFT_CHANNEL,
+                    error_detail="You left the voice channel",
+                    otel_engine=self._resolve_engine_name(item),
+                )
+            member_validation_ms = (time.perf_counter() - member_validation_started_at) * 1000
+            member_validation_status = "executed"
+
+        try:
+            playback_started_at = time.perf_counter()
+            with (
+                self._otel_runtime.start_internal_span(
+                    "tts_engine.play_audio",
+                    attributes={"guild_id": str(request.guild_id), "engine": generation.config.engine},
+                )
+                if self._otel_runtime is not None
+                else NullRuntimeSpanContext() as playback_span
+            ):
+                await asyncio.wait_for(
+                    voice_channel.play_audio(generation.audio), timeout=self._playback_timeout_seconds
+                )
+                playback_span.set_attribute("result_code", "ok")
+            item.mark_completed()
+            await self._audio_queue.update_item(item)
+            playback_ms = (time.perf_counter() - playback_started_at) * 1000
+        except TimeoutError:
+            logger.warning(
+                "[QUEUE_ORCHESTRATOR] Audio playback timed out for item %s after %ss",
+                item.item_id,
+                self._playback_timeout_seconds,
+            )
+            return _Failure(
+                code=SPEAK_RESULT_PLAYBACK_TIMEOUT,
+                error_detail="Tempo limite excedido durante reproducao",
+                otel_engine=generation.config.engine,
+                timed_out=True,
+            )
+
+        return _Playback(connect_ms, member_validation_status, member_validation_ms, playback_ms)
+
+    def _classify_error(self, item: AudioQueueItem, exc: Exception) -> _Failure:
+        if isinstance(exc, VoiceConnectionError):
+            code = SPEAK_RESULT_VOICE_CONNECTION_FAILED
+        elif isinstance(exc, VoicePermissionError):
+            code = SPEAK_RESULT_VOICE_PERMISSION_DENIED
+        else:
+            code = SPEAK_RESULT_UNKNOWN_ERROR
+
+        return _Failure(code=code, error_detail=str(exc), otel_engine=self._resolve_engine_name(item), cause=exc)
+
+    async def _record_failure(
+        self,
+        item: AudioQueueItem,
+        failure: _Failure,
+        processing_span: RuntimeSpan,
+    ) -> SpeakTextResult:
+        item.mark_failed(failure.error_detail)
+        await self._audio_queue.update_item(item)
+        processing_span.set_attribute("result_code", failure.code)
+        processing_span.set_attribute("timeout_flag", failure.timed_out)
+        self._telemetry.record_processing_result(
+            item=item,
+            success=False,
+            code=failure.code,
+            engine=self._resolve_engine_name(item),
+        )
+        if self._otel_runtime is not None:
+            if failure.cause is not None:
+                self._otel_runtime.mark_span_error(processing_span, failure.cause)
+            self._otel_runtime.record_queue_item_processed(
+                guild_id=item.request.guild_id,
+                engine=failure.otel_engine,
+                result_code=failure.code,
+                success=False,
+                timeout_flag=failure.timed_out,
+            )
+        return SpeakTextResult(
+            success=False,
+            code=failure.code,
+            queued=True,
+            item_id=item.item_id,
+            error_detail=failure.error_detail,
+        )
+
+    def _record_success(
+        self,
+        item: AudioQueueItem,
+        otel_engine: str,
+        processing_span: RuntimeSpan,
+    ) -> SpeakTextResult:
+        processing_span.set_attribute("result_code", SPEAK_RESULT_OK)
+        processing_span.set_attribute("timeout_flag", False)
+        self._telemetry.record_processing_result(
+            item=item,
+            success=True,
+            code=SPEAK_RESULT_OK,
+            engine=self._resolve_engine_name(item),
+        )
+        if self._otel_runtime is not None:
+            self._otel_runtime.record_queue_item_processed(
+                guild_id=item.request.guild_id,
+                engine=otel_engine,
+                result_code=SPEAK_RESULT_OK,
+                success=True,
+                timeout_flag=False,
+            )
+            if item.completed_at is not None:
+                self._otel_runtime.record_enqueue_to_playback_latency(
+                    guild_id=item.request.guild_id,
+                    engine=otel_engine,
+                    latency_seconds=item.completed_at - item.created_at,
+                )
+        return SpeakTextResult(
+            success=True,
+            code=SPEAK_RESULT_OK,
+            queued=False,
+            item_id=item.item_id,
+        )
 
     def _apply_request_override(self, base_config: TTSConfig, override: TTSConfig | None) -> TTSConfig:
         if override is None:
@@ -400,34 +389,6 @@ class TTSQueueOrchestrator:
             rate=override.rate,
             output_device=base_config.output_device,
         )
-
-    def _record_failed_queue_item(
-        self,
-        *,
-        item: AudioQueueItem,
-        code: str,
-        processing_span: RuntimeSpan,
-    ) -> None:
-        engine = self._resolve_engine_name(item)
-        processing_span.set_attribute("result_code", code)
-        processing_span.set_attribute(
-            "timeout_flag",
-            code in {SPEAK_RESULT_GENERATION_TIMEOUT, SPEAK_RESULT_PLAYBACK_TIMEOUT},
-        )
-        self._telemetry.record_processing_result(
-            item=item,
-            success=False,
-            code=code,
-            engine=engine,
-        )
-        if self._otel_runtime is not None:
-            self._otel_runtime.record_queue_item_processed(
-                guild_id=item.request.guild_id,
-                engine=engine,
-                result_code=code,
-                success=False,
-                timeout_flag=code in {SPEAK_RESULT_GENERATION_TIMEOUT, SPEAK_RESULT_PLAYBACK_TIMEOUT},
-            )
 
     def _resolve_engine_name(self, item: AudioQueueItem) -> str:
         override = item.request.config_override

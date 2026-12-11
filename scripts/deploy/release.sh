@@ -4,9 +4,9 @@
 #
 # Runs on the maintainer's machine:
 #
-#   1. pre-flight: on main, clean tree, level with origin/main, the tag is new
-#      and matches src/__version__.py, gh is authenticated and
-#      deploy-gcp.sh --check finds the instance RUNNING;
+#   1. pre-flight: on main, clean tree, level with origin/main, push CI green,
+#      the tag is new and matches src/__version__.py, gh/gcloud authenticated,
+#      the instance RUNNING and the SSH key (GCP_SSH_KEY_FILE) ready;
 #   2. creates and pushes the tag, which starts the Release workflow;
 #   3. hands over to deploy-gcp.sh --wait, which waits for that workflow,
 #      deploys over IAP and prints /health (or the rollback command).
@@ -54,8 +54,59 @@ Options:
   -h, --help      Show this help
 
 The tag must equal "v" + __version__ in src/__version__.py; bump and commit
-the version on main first. Rollback: deploy-gcp.sh --rollback
+the version on main first. Every workflow run triggered by the push of that
+commit must have completed with success, skipped or neutral; otherwise nothing
+is tagged. The "Deploy Discord Bot to Windows Server" run is ignored (it is a
+deploy, not a gate). Rollback: deploy-gcp.sh --rollback
 USAGE
+}
+
+# Requires every push-triggered workflow run on <sha> to be finished and
+# successful before tagging. It does not wait: a run still in progress fails
+# with a "retry when done" message. The tag does not exist yet, so the Release
+# workflow of this release cannot be among the runs counted. The one workflow
+# named in NON_GATING_WORKFLOW is ignored; everything else stays fail-closed.
+NON_GATING_WORKFLOW="Deploy Discord Bot to Windows Server"
+check_ci_green() {
+  local sha="$1" runs lines
+
+  # "-" stands for a missing conclusion: read with a tab IFS would otherwise
+  # collapse the empty field and shift the url into it.
+  runs="$(gh run list --commit "${sha}" --event push --limit 100 \
+    --json workflowName,status,conclusion,url \
+    --jq '.[] | [.workflowName, .status, (.conclusion // "-"), .url] | @tsv')" \
+    || fail "Could not list CI runs for ${sha} (gh run list failed)."
+  [ -n "${runs}" ] \
+    || fail "No CI runs found for ${sha}. Push it to ${REMOTE}/${BRANCH} and wait for CI before releasing."
+
+  local running="" failed="" gated=0 name status conclusion url
+  while IFS=$'\t' read -r name status conclusion url; do
+    # A deploy on a self-hosted runner, not a gate: a queued run must not block.
+    [ "${name}" != "${NON_GATING_WORKFLOW}" ] || continue
+    gated=$((gated + 1))
+    if [ "${status}" != "completed" ]; then
+      running+="  - ${name}: ${status} (${url})"$'\n'
+      continue
+    fi
+    case "${conclusion}" in
+      success | skipped | neutral) ;;
+      *) failed+="  - ${name}: ${conclusion} (${url})"$'\n' ;;
+    esac
+  done <<<"${runs}"
+
+  lines="${gated}"
+  [ "${gated}" -gt 0 ] \
+    || fail "No gating CI runs found for ${sha} (only '${NON_GATING_WORKFLOW}', which is ignored)."
+  if [ -n "${failed}" ]; then
+    printf '[release] CI did not pass on %s:\n%s' "${sha}" "${failed}" >&2
+    [ -z "${running}" ] || printf '[release] Still running:\n%s' "${running}" >&2
+    fail "CI failed on ${sha}. Fix it on main before releasing."
+  fi
+  if [ -n "${running}" ]; then
+    printf '[release] CI still running on %s:\n%s' "${sha}" "${running}" >&2
+    fail "CI is not finished on ${sha}. Nothing was tagged; retry when it completes."
+  fi
+  log "CI is green on $(printf '%.7s' "${sha}") (${lines} workflow run(s))."
 }
 
 preflight() {
@@ -85,6 +136,13 @@ preflight() {
     || fail "HEAD is not ${REMOTE}/${BRANCH}. Push your commits or run 'git pull --ff-only'."
 
   RELEASE_SHA="${upstream}"
+
+  check_ci_green "${RELEASE_SHA}"
+
+  # deploy-gcp.sh needs this key after the tag is pushed; fail before tagging.
+  local ssh_key="${GCP_SSH_KEY_FILE:-${HOME}/.ssh/python-tts-gcp}"
+  { [ -f "${ssh_key}" ] && [ -f "${ssh_key}.pub" ]; } \
+    || fail "SSH key pair not found: ${ssh_key}(.pub). deploy-gcp.sh needs it (see GCP_SSH_KEY_FILE); nothing was tagged."
 
   git rev-parse --quiet --verify "refs/tags/${tag}" >/dev/null \
     && fail "Tag ${tag} already exists locally."
@@ -124,7 +182,7 @@ main() {
     usage >&2
     exit 1
   }
-  printf '%s' "${tag}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' \
+  grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<< "${tag}" \
     || fail "Invalid release tag '${tag}'. Expected a semantic tag such as v1.4.1."
 
   preflight "${tag}"

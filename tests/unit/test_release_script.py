@@ -32,7 +32,10 @@ esac
 
 GH_STUB = """
 case "$*" in
-  "run list "*) echo 123 ;;
+  "run list --commit "*)
+    printf 'Critical Tests\\tcompleted\\tsuccess\\thttps://example.test/run\\n'
+    ;;
+  "run list --workflow "*) echo 123 ;;
 esac
 """
 
@@ -69,6 +72,12 @@ def _run_script(
     version_file = tmp_path / "src" / "__version__.py"
     version_file.parent.mkdir()
     version_file.write_text('__version__ = "9.9.9"\n', encoding="utf-8")
+
+    if script_name != "deploy-gcp.sh" or args != ("--check",):
+        ssh_key = tmp_path / ".ssh" / "python-tts-gcp"
+        ssh_key.parent.mkdir(parents=True)
+        ssh_key.write_text("test private key\n", encoding="utf-8")
+        Path(f"{ssh_key}.pub").write_text("ssh-ed25519 AAAA test\n", encoding="utf-8")
 
     bin_dir = tmp_path / "bin"
     calls = tmp_path / "calls.log"

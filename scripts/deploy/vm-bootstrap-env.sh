@@ -5,7 +5,9 @@
 # Works for any supported target:
 #
 #   GCP e2-micro   --iap    SSH is admitted only through Identity-Aware Proxy
-#                           (firewall python-tts-allow-ssh, 35.235.240.0/20).
+#                           (firewall python-tts-allow-ssh, 35.235.240.0/20),
+#                           with the maintainer's own key (--ssh-key-file) and
+#                           strict host key checking.
 #   OCI Ampere A1  --host   Direct SSH from an allowlisted address.
 #
 # Runs from a workstation. Every file, the env file included, is streamed over
@@ -32,6 +34,11 @@ USE_IAP=false
 GCP_INSTANCE="${GCP_INSTANCE:-python-tts-bot}"
 GCP_ZONE="${GCP_ZONE:-us-central1-a}"
 GCP_PROJECT="${GCP_PROJECT:-}"
+# --iap only: the maintainer's key (its .pub is var.ssh_public_key in OpenTofu).
+# Without it gcloud would generate a passphrase-less key and push it into
+# metadata. --ssh-key overrides this.
+GCP_SSH_KEY_FILE="${GCP_SSH_KEY_FILE:-${HOME}/.ssh/python-tts-gcp}"
+GCP_STRICT_HOST_KEY_CHECKING="${GCP_STRICT_HOST_KEY_CHECKING:-yes}"
 # Both supported targets share the lightweight compose definition.
 COMPOSE_SOURCE="docker-compose.vm.yml"
 
@@ -60,18 +67,41 @@ Required:
 
 Options:
   --user <user>       SSH user (default: ubuntu)
-  --ssh-key <path>    SSH private key, --host only (default: ssh agent / ~/.ssh)
-  --app-dir <path>    Remote application directory (default: /opt/python-tts)
+  --ssh-key <path>    SSH private key. With --iap it is passed to gcloud as
+                      --ssh-key-file (default: $GCP_SSH_KEY_FILE); with --host
+                      it is passed as ssh -i (default: ssh agent / ~/.ssh)
+  --app-dir <path>    Remote application directory (default: /opt/python-tts).
+                      Accepted: /opt/<name>, /srv/<name> or /home/<user>/<name>
+                      (<user> is --user), <name> being a single component of
+                      letters, digits, '.', '_', '-' not starting with '.'
   -h, --help          Show this help
 
 Environment overrides for --iap:
-  GCP_INSTANCE (python-tts-bot), GCP_ZONE (us-central1-a), GCP_PROJECT
+  GCP_INSTANCE (python-tts-bot), GCP_ZONE (us-central1-a), GCP_PROJECT,
+  GCP_SSH_KEY_FILE (~/.ssh/python-tts-gcp),
+  GCP_STRICT_HOST_KEY_CHECKING (yes; only yes or ask are accepted)
+
+With --iap the private key and its .pub must already exist (gcloud would
+otherwise generate a new key); the .pub is the OpenTofu ssh_public_key. A
+passphrase is prompted on /dev/tty, or served by ssh-agent. gcloud pins the host
+key from the guest attributes the instance publishes (enable-guest-attributes).
 
 With --host, host key verification is never disabled. If the host is unknown,
 add it to known_hosts first:
   ssh-keyscan -H <host> >> ~/.ssh/known_hosts
-With --iap, gcloud pins the host key per instance.
 USAGE
+}
+
+# Refuses to continue unless the private key and its .pub exist: gcloud
+# generates (and publishes) a new passphrase-less key when either is missing.
+# A key that opens without a passphrase is warned about, not blocked.
+require_iap_ssh_key() {
+  local key="$1"
+  [ -f "${key}" ] || fail "SSH key not found: ${key}. Create it with 'ssh-keygen -t ed25519 -f ${key}' and use its .pub as ssh_public_key in OpenTofu (or set GCP_SSH_KEY_FILE / --ssh-key)."
+  [ -f "${key}.pub" ] || fail "Public key not found: ${key}.pub. Regenerate it with 'ssh-keygen -y -f ${key} > ${key}.pub'; gcloud would otherwise create a new key."
+  if command -v ssh-keygen >/dev/null 2>&1 && ssh-keygen -y -P '' -f "${key}" >/dev/null 2>&1; then
+    log "WARNING: ${key} has no passphrase. Protect it with: ssh-keygen -p -f ${key}"
+  fi
 }
 
 while [ "$#" -gt 0 ]; do
@@ -111,34 +141,44 @@ while [ "$#" -gt 0 ]; do
   esac
 done
 
-# APP_DIR is created and chowned with sudo on the host, so it must be a
-# dedicated, absolute directory: at least two components, no ".." or "." and no
-# blank component, and never a system directory (with or without trailing slash).
-case "${APP_DIR}" in
-  / | /opt | /home | /usr | /var | /etc | /root | /srv | /tmp \
-    | /opt/ | /home/ | /usr/ | /var/ | /etc/ | /root/ | /srv/ | /tmp/)
-    fail "--app-dir '${APP_DIR}' is a system directory; use a dedicated one such as /opt/python-tts."
-    ;;
-esac
-[[ "${APP_DIR}" =~ ^/[^/]+(/[^/]+)+/?$ ]] \
-  || fail "--app-dir must be an absolute path with at least two components, e.g. /opt/python-tts (got '${APP_DIR}')."
-IFS=/ read -r -a app_dir_parts <<<"${APP_DIR}"
-for part in "${app_dir_parts[@]}"; do
-  case "${part}" in
-    .. | .) fail "--app-dir must not contain '.' or '..' components (got '${APP_DIR}')." ;;
-  esac
-  if [ -n "${part}" ] && [ -z "${part//[[:space:]]/}" ]; then
-    fail "--app-dir must not contain a blank component (got '${APP_DIR}')."
-  fi
-done
-APP_DIR="${APP_DIR%/}"
+# APP_DIR is created and chowned with sudo on the host, so it is matched against
+# an allowlist, never a denylist: /opt/<name>, /srv/<name> or
+# /home/<--user>/<name>, where <name> is exactly one component (no leading dot,
+# no "..", no blanks, no deeper path). One trailing slash is tolerated. SSH_USER
+# is untrusted input, so its prefix is compared as a literal string, not a regex.
+validate_app_dir() {
+  local LC_ALL=C # keep the [A-Za-z] ranges ASCII-only
+  local dir="${APP_DIR%/}" prefix name
+  local name_re='^[A-Za-z0-9_][A-Za-z0-9._-]*$'
+  # A user containing "/" or ".." would let the /home/<user>/ prefix climb out.
+  [[ "${SSH_USER}" =~ ^[A-Za-z_][A-Za-z0-9._-]*$ ]] \
+    || fail "--user '${SSH_USER}' is not a plain account name (letters, digits, '.', '_', '-')."
+  local accepted="/opt/<name>, /srv/<name> or /home/${SSH_USER}/<name> (<name>: one component of letters, digits, '.', '_', '-', not starting with '.' or '-')"
+  for prefix in /opt/ /srv/ "/home/${SSH_USER}/"; do
+    if [ "${dir:0:${#prefix}}" = "${prefix}" ]; then
+      name="${dir:${#prefix}}"
+      if [[ "${name}" =~ ${name_re} ]]; then
+        APP_DIR="${dir}"
+        return 0
+      fi
+    fi
+  done
+  fail "--app-dir '${APP_DIR}' is not allowed. Accepted: ${accepted}."
+}
+
 [ "${SSH_HOST#-}" = "${SSH_HOST}" ] || fail "--host must not start with '-'."
+validate_app_dir
 
 if [ "${USE_IAP}" = true ]; then
   [ -z "${SSH_HOST}" ] || { usage >&2; fail "--iap and --host are mutually exclusive."; }
-  [ -z "${SSH_KEY}" ] || { usage >&2; fail "--ssh-key does not apply to --iap; gcloud manages its own key."; }
   command -v gcloud >/dev/null 2>&1 \
     || fail "'gcloud' is required for --iap: install the Google Cloud CLI and run 'gcloud auth login'."
+  SSH_KEY="${SSH_KEY:-${GCP_SSH_KEY_FILE}}"
+  case "${GCP_STRICT_HOST_KEY_CHECKING}" in
+    yes | ask) ;;
+    *) fail "GCP_STRICT_HOST_KEY_CHECKING must be 'yes' or 'ask' (got '${GCP_STRICT_HOST_KEY_CHECKING}'); host key checking is never disabled." ;;
+  esac
+  require_iap_ssh_key "${SSH_KEY}"
 else
   [ -n "${SSH_HOST}" ] || { usage >&2; fail "Pass --iap (GCP) or --host <host> (direct SSH)."; }
 fi
@@ -171,9 +211,10 @@ fi
 project_args=()
 [ -n "${GCP_PROJECT}" ] && project_args=(--project "${GCP_PROJECT}")
 
-# StrictHostKeyChecking is deliberately left at its default. Disabling it would
-# accept any key presented and allow a man-in-the-middle to capture the tokens
-# this script uploads.
+# Host key checking is never disabled (direct SSH keeps ssh's default; --iap
+# passes --strict-host-key-checking yes|ask). Disabling it would accept any key
+# presented and allow a man-in-the-middle to capture the tokens this script
+# uploads.
 ssh_opts=(-o ConnectTimeout=15)
 if [ -n "${SSH_KEY}" ]; then
   [ -f "${SSH_KEY}" ] || fail "SSH key not found: ${SSH_KEY}"
@@ -195,6 +236,8 @@ remote() {
     gcloud compute ssh "${SSH_USER}@${GCP_INSTANCE}" \
       --zone "${GCP_ZONE}" ${project_args[@]+"${project_args[@]}"} \
       --tunnel-through-iap \
+      --ssh-key-file "${SSH_KEY}" \
+      --strict-host-key-checking="${GCP_STRICT_HOST_KEY_CHECKING}" \
       --quiet \
       --command "$1"
   else
@@ -220,7 +263,7 @@ put() {
 log "Checking connectivity to ${target_label}..."
 if ! remote true </dev/null; then
   if [ "${USE_IAP}" = true ]; then
-    fail "Cannot reach ${GCP_INSTANCE} through IAP. Check 'gcloud auth login', the IAP-tunnel IAM role (roles/iap.tunnelResourceAccessor) and the python-tts-allow-ssh firewall rule (35.235.240.0/20)."
+    fail "Cannot reach ${GCP_INSTANCE} through IAP. Check 'gcloud auth login', the IAP-tunnel IAM role (roles/iap.tunnelResourceAccessor) and the python-tts-allow-ssh firewall rule (35.235.240.0/20), or the host key is not pinned yet (strict host key checking): see Access -> guest attributes in docs/deploy/SMALL_CLOUD_VM_DEPLOY.md."
   fi
   fail "Cannot reach ${SSH_HOST} over SSH. For the GCP host use --iap (its firewall only admits IAP); for a direct host check the address allowlist and known_hosts. Check 'gcloud auth login' and the IAP-tunnel IAM role if this is GCP."
 fi
@@ -230,14 +273,148 @@ remote "command -v docker >/dev/null && docker compose version >/dev/null" </dev
   || fail "Docker or the Compose plugin is not ready on ${target_label}. Wait for cloud-init to finish, then retry."
 
 log "Ensuring ${APP_DIR} exists..."
-# Ownership is limited to what this script manages: APP_DIR itself and logs/
-# (not recursive) and the caddy/ and scripts/ trees. configs/ belongs to the
-# bot's container user.
-printf -v cmd 'sudo mkdir -p -- %q %q %q %q %q && sudo chown -- %q:%q %q %q && sudo chown -R -- %q:%q %q %q && sudo chown -R 1000:1000 -- %q' \
-  "${APP_DIR}/configs" "${APP_DIR}/caddy/data" "${APP_DIR}/caddy/config" "${APP_DIR}/scripts" "${APP_DIR}/logs" \
-  "${SSH_USER}" "${SSH_USER}" "${APP_DIR}" "${APP_DIR}/logs" \
-  "${SSH_USER}" "${SSH_USER}" "${APP_DIR}/caddy" "${APP_DIR}/scripts" \
-  "${APP_DIR}/configs"
+# Do the path walk and ownership changes with directory descriptors. A prior
+# string allowlist does not prevent an existing path component from being a
+# symlink; sudo mkdir/chown would follow it. Preflight every managed path before
+# creating anything, then use O_NOFOLLOW and dir_fd operations for mutations.
+read -r -d '' prepare_app_dir_python <<'PYTHON' || true
+import os
+import pwd
+import stat
+import sys
+
+app_dir, ssh_user = sys.argv[1:]
+directory_flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+
+
+def open_existing_path(path):
+    fd = os.open("/", directory_flags)
+    try:
+        for component in path.strip("/").split("/"):
+            try:
+                next_fd = os.open(component, directory_flags, dir_fd=fd)
+            except FileNotFoundError:
+                os.close(fd)
+                return None
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def open_or_create_path(path):
+    fd = os.open("/", directory_flags)
+    try:
+        for component in path.strip("/").split("/"):
+            try:
+                next_fd = os.open(component, directory_flags, dir_fd=fd)
+            except FileNotFoundError:
+                os.mkdir(component, 0o755, dir_fd=fd)
+                next_fd = os.open(component, directory_flags, dir_fd=fd)
+            os.close(fd)
+            fd = next_fd
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def chown_tree(fd, uid, gid):
+    for name in os.listdir(fd):
+        entry_stat = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISLNK(entry_stat.st_mode):
+            raise RuntimeError("symlink found inside a managed application directory")
+        if stat.S_ISDIR(entry_stat.st_mode):
+            child_fd = os.open(name, directory_flags, dir_fd=fd)
+            try:
+                chown_tree(child_fd, uid, gid)
+                os.fchown(child_fd, uid, gid)
+            finally:
+                os.close(child_fd)
+        else:
+            os.chown(name, uid, gid, dir_fd=fd, follow_symlinks=False)
+
+
+def reject_symlinks_tree(fd):
+    for name in os.listdir(fd):
+        entry_stat = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if stat.S_ISLNK(entry_stat.st_mode):
+            raise RuntimeError("symlink found inside a managed application directory")
+        if stat.S_ISDIR(entry_stat.st_mode):
+            child_fd = os.open(name, directory_flags, dir_fd=fd)
+            try:
+                reject_symlinks_tree(child_fd)
+            finally:
+                os.close(child_fd)
+
+
+managed_paths = [
+    app_dir,
+    f"{app_dir}/configs",
+    f"{app_dir}/caddy",
+    f"{app_dir}/caddy/data",
+    f"{app_dir}/caddy/config",
+    f"{app_dir}/scripts",
+    f"{app_dir}/logs",
+]
+# Reject symlinks in any existing component before the first privileged write.
+for path in managed_paths:
+    fd = open_existing_path(path)
+    if fd is not None:
+        if path in (f"{app_dir}/configs", f"{app_dir}/caddy", f"{app_dir}/scripts"):
+            reject_symlinks_tree(fd)
+        os.close(fd)
+
+account = pwd.getpwnam(ssh_user)
+app_fd = open_or_create_path(app_dir)
+try:
+    os.fchown(app_fd, account.pw_uid, account.pw_gid)
+    try:
+        caddy_fd = os.open("caddy", directory_flags, dir_fd=app_fd)
+    except FileNotFoundError:
+        os.mkdir("caddy", 0o755, dir_fd=app_fd)
+        caddy_fd = os.open("caddy", directory_flags, dir_fd=app_fd)
+    try:
+        for component in ("data", "config"):
+            try:
+                child_fd = os.open(component, directory_flags, dir_fd=caddy_fd)
+            except FileNotFoundError:
+                os.mkdir(component, 0o755, dir_fd=caddy_fd)
+                child_fd = os.open(component, directory_flags, dir_fd=caddy_fd)
+            os.close(child_fd)
+    finally:
+        os.close(caddy_fd)
+
+    owned_paths = [
+        ("configs", 1000, 1000, True),
+        ("caddy", account.pw_uid, account.pw_gid, True),
+        ("scripts", account.pw_uid, account.pw_gid, True),
+        ("logs", account.pw_uid, account.pw_gid, False),
+    ]
+    for relative_path, uid, gid, recursive in owned_paths:
+        current_fd = os.dup(app_fd)
+        try:
+            for component in relative_path.split("/"):
+                try:
+                    child_fd = os.open(component, directory_flags, dir_fd=current_fd)
+                except FileNotFoundError:
+                    os.mkdir(component, 0o755, dir_fd=current_fd)
+                    child_fd = os.open(component, directory_flags, dir_fd=current_fd)
+                os.close(current_fd)
+                current_fd = child_fd
+            if recursive:
+                chown_tree(current_fd, uid, gid)
+            os.fchown(current_fd, uid, gid)
+        finally:
+            os.close(current_fd)
+finally:
+    os.close(app_fd)
+PYTHON
+
+printf -v cmd 'sudo python3 -c %q %q %q' \
+  "${prepare_app_dir_python}" "${APP_DIR}" "${SSH_USER}"
 remote "${cmd}" </dev/null || fail "Could not prepare ${APP_DIR} on ${target_label}."
 
 log "Uploading deployment assets..."

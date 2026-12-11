@@ -65,13 +65,42 @@ Bump `src/__version__.py` and merge to `main` first. The tag must be
 ```
 
 `release.sh` checks that you are on a clean `main` level with `origin/main`,
-that the tag is new locally and on `origin`, that it matches `__version__`, that
-`gh` is authenticated, and that `deploy-gcp.sh --check` can describe the instance
-and finds it `RUNNING`. It then pushes the tag and runs `deploy-gcp.sh --wait`:
-wait for the `Release` workflow, deploy over IAP, print `/health`.
+that **CI is green on that commit**, that the tag is new locally and on
+`origin`, that it matches `__version__`, and that `gh`, `gcloud`, the SSH key
+(see [Access](#access)) and the deploy target are ready. The target check runs
+`deploy-gcp.sh --check`, which must describe the instance and find it `RUNNING`;
+it does not open SSH or prove that IAP tunneling works. CI is green when every
+workflow run triggered by the push of that commit
+(`gh run list --commit <sha> --event push`) is `completed` with `success`,
+`skipped` or `neutral`, and there is at least one. It does not wait: if a run is
+still going it stops with the run's link, so retry once it finishes; a failed
+run must be fixed on `main` first. Workflows filtered by `paths` that did not
+trigger are simply absent. The one exception is
+`Deploy Discord Bot to Windows Server`: it is a deploy on a self-hosted runner,
+not a gate, so its run is ignored (everything else stays fail-closed). Runs
+register asynchronously, so wait about a minute after the merge before running
+`release.sh`. It needs a recent `gh` (`gh run list --commit/--event`). With
+`ssh-agent` holding the key you are asked for the passphrase once instead of
+several times per deploy.
+
+Once the checks pass, `release.sh` pushes the tag and runs
+`deploy-gcp.sh --wait`: wait for the `Release` workflow, deploy over IAP, print
+`/health`.
 
 `./scripts/deploy/deploy-gcp.sh --check` can be run on its own. It does not open
 SSH, so it does not prove that IAP tunneling works.
+
+Break-glass when the CI gate blocks a release you accept (there is no code
+bypass): first try `gh run rerun <run-id>` for a flaky run; otherwise tag and
+push by hand, then deploy:
+
+```bash
+git tag vX.Y.Z <sha> && git push origin refs/tags/vX.Y.Z
+./scripts/deploy/deploy-gcp.sh --wait vX.Y.Z
+```
+
+This skips every `release.sh` pre-flight check, so check them yourself:
+`<sha>` must be a commit on `origin/main` whose `__version__` equals `X.Y.Z`.
 
 ### Roll back
 
@@ -126,7 +155,12 @@ tag stays published: fix forward, or roll back and cut a new tag.
 
 Overrides for `deploy-gcp.sh`: `GCP_INSTANCE` (`python-tts-bot`), `GCP_ZONE`
 (`us-central1-a`), `GCP_PROJECT`, `DEPLOY_USER` (`ubuntu`), `APP_DIR`
-(`/opt/python-tts`), `RELEASE_WORKFLOW` (`release.yml`).
+(`/opt/python-tts`), `RELEASE_WORKFLOW` (`release.yml`), `GCP_SSH_KEY_FILE`
+(`~/.ssh/python-tts-gcp`), `GCP_STRICT_HOST_KEY_CHECKING` (`yes`; only `yes` or
+`ask` are accepted, host key checking is never disabled). `vm-bootstrap-env.sh
+--iap` honours the same `GCP_*` variables, and `--ssh-key <path>` overrides
+`GCP_SSH_KEY_FILE`. `release.sh` also reads `GCP_SSH_KEY_FILE` for its
+pre-flight.
 
 ### Verify
 
@@ -148,23 +182,92 @@ SSH goes through **Identity-Aware Proxy (IAP)**. The firewall rule
 port 22, so a direct `ssh ubuntu@<ip>` times out from anywhere. The instance's
 public IP, ephemeral or not, and your own IP do not matter for deploys.
 
+The scripts authenticate with **your own key**, the one whose public half is
+`ssh_public_key` in OpenTofu (default `~/.ssh/python-tts-gcp`, override with
+`GCP_SSH_KEY_FILE`). They pass it as `--ssh-key-file` and refuse to run if the
+private key or its `.pub` is missing: otherwise `gcloud` would generate a
+passphrase-less `~/.ssh/google_compute_engine` and push it into metadata. A key
+without a passphrase works but prints a warning; protect it with
+`ssh-keygen -p -f ~/.ssh/python-tts-gcp`. The passphrase is asked on your
+terminal (even during uploads), or served by `ssh-agent` (`ssh-add
+~/.ssh/python-tts-gcp`).
+
 Open a shell on the host:
 
 ```bash
-gcloud compute ssh ubuntu@python-tts-bot --zone us-central1-a --tunnel-through-iap
+gcloud compute ssh ubuntu@python-tts-bot --zone us-central1-a --tunnel-through-iap \
+  --ssh-key-file ~/.ssh/python-tts-gcp --strict-host-key-checking=yes
 ```
 
 Run one command without a shell:
 
 ```bash
 gcloud compute ssh ubuntu@python-tts-bot --zone us-central1-a --tunnel-through-iap \
+  --ssh-key-file ~/.ssh/python-tts-gcp --strict-host-key-checking=yes \
   --command 'curl -s http://127.0.0.1:10000/health'
 ```
 
-`gcloud` pins the host key per instance ID in
-`~/.ssh/google_compute_known_hosts`, so the first connection trusts the
-instance and later ones verify it. Recreating the instance gives it a new ID and
-a new key; that is expected.
+The instance sets `enable-guest-attributes = "TRUE"` in its metadata, so the
+guest agent publishes the SSH host keys and `gcloud` pins them in
+`~/.ssh/google_compute_known_hosts` from the first connection, with
+`--strict-host-key-checking=yes` (the scripts' default). Without guest
+attributes the first connection would be trusted blindly. Recreating the
+instance gives it a new ID and a new key; that is expected.
+
+Verify the instance publishes its host keys:
+
+```bash
+gcloud compute instances get-guest-attributes python-tts-bot --zone us-central1-a --query-path=hostkeys/
+```
+
+The metadata change is applied in place by `tofu apply` (no recreation), but the
+guest agent on an **existing** instance may not publish the keys right away.
+Verify, then escalate, one step at a time, re-running the command above after
+each:
+
+1. `sudo systemctl restart google-guest-agent`, run over IAP from a shell
+   (`--strict-host-key-checking=ask` if `yes` cannot connect yet; see below).
+2. Only if the listing is still empty, a clean `sudo reboot` in a quiet window.
+3. `gcloud compute instances reset python-tts-bot --zone us-central1-a` only for
+   a hung host: it is a hard reset.
+
+Until the command lists keys, `yes` can fail on a new connection.
+`GCP_STRICT_HOST_KEY_CHECKING=ask` prompts instead (never `no`), but compare the
+fingerprint it offers with the `get-guest-attributes` output (or the serial
+console) before accepting; otherwise it is blind trust again.
+
+The instance also sets `block-project-ssh-keys = "TRUE"`: project-level SSH keys
+no longer reach it, and the `ssh-keys` entry managed by OpenTofu is the only
+accepted key. The user (`DEPLOY_USER`, `ssh_username`) and the key must match
+OpenTofu; on a mismatch `gcloud` pushes a key to the instance metadata, which the
+next `tofu apply` reverts.
+
+### Rolling out host-key pinning (one time)
+
+Do these in order, once, on the existing instance:
+
+1. The key and its `.pub` exist at `GCP_SSH_KEY_FILE` (default
+   `~/.ssh/python-tts-gcp`), the key has a passphrase, and it is loaded in
+   `ssh-agent` (`ssh-add ~/.ssh/python-tts-gcp`).
+2. `ssh_public_key` in `terraform.tfvars` equals that `.pub`, and `ssh_username`
+   equals `DEPLOY_USER`.
+3. `tofu plan` in `infra/environments/gcp` shows only an in-place metadata update
+   (`enable-guest-attributes`, `block-project-ssh-keys`). **Stop** on "must be
+   replaced" or any change to `ssh-keys`.
+4. The maintainer runs `tofu apply`.
+5. Verify guest attributes with `get-guest-attributes ... --query-path=hostkeys/`,
+   escalating as described above.
+6. Test connectivity: `gcloud compute ssh ubuntu@python-tts-bot --zone
+   us-central1-a --tunnel-through-iap --ssh-key-file ~/.ssh/python-tts-gcp
+   --strict-host-key-checking=yes --command true`. Do not rehearse `--rollback`
+   against production. `grep -c '^compute\.' ~/.ssh/google_compute_known_hosts`
+   should now count the pinned instance.
+7. Run the first real `release.sh`. Afterwards `gcloud compute instances
+   describe python-tts-bot --zone us-central1-a` must show `ssh-keys` unchanged,
+   and no "Updating ... ssh metadata" line should have appeared.
+
+Emergency rollback when the key is not at the default path:
+`GCP_SSH_KEY_FILE=<path> ./scripts/deploy/deploy-gcp.sh --rollback`.
 
 Why the allowlist holds `35.235.240.0/20` and not a personal address: home IPs
 change, and GitHub-hosted runner ranges are too large and volatile to allowlist.
@@ -267,6 +370,7 @@ Back up the configuration directory from your machine:
 
 ```bash
 gcloud compute ssh ubuntu@python-tts-bot --zone us-central1-a --tunnel-through-iap \
+  --ssh-key-file ~/.ssh/python-tts-gcp --strict-host-key-checking=yes \
   --command 'sudo tar czf - -C /opt/python-tts configs' > tts-configs-backup.tar.gz
 ```
 
@@ -275,8 +379,11 @@ Recover on a new instance: provision it (`tofu apply`), redo
 deploy a tag.
 
 ```bash
-gcloud compute scp --zone us-central1-a --tunnel-through-iap tts-configs-backup.tar.gz ubuntu@python-tts-bot:/tmp/
+gcloud compute scp --zone us-central1-a --tunnel-through-iap \
+  --ssh-key-file ~/.ssh/python-tts-gcp --strict-host-key-checking=yes \
+  tts-configs-backup.tar.gz ubuntu@python-tts-bot:/tmp/
 gcloud compute ssh ubuntu@python-tts-bot --zone us-central1-a --tunnel-through-iap \
+  --ssh-key-file ~/.ssh/python-tts-gcp --strict-host-key-checking=yes \
   --command 'sudo tar xzf /tmp/tts-configs-backup.tar.gz -C /opt/python-tts && sudo chown -R 1000:1000 /opt/python-tts/configs'
 ./scripts/deploy/deploy-gcp.sh v1.2.3
 ```
@@ -294,7 +401,7 @@ Done once per host. Routine releases never repeat it.
 | Requirement | Notes |
 | --- | --- |
 | OpenTofu | `>= 1.6.0` |
-| SSH key pair | Public key goes to OpenTofu; the private key never does |
+| SSH key pair | Public key goes to OpenTofu; the private key never does. GCP scripts expect `~/.ssh/python-tts-gcp`: `ssh-keygen -t ed25519 -f ~/.ssh/python-tts-gcp` and **set a passphrase** (or point `GCP_SSH_KEY_FILE` at an existing key) |
 | Discord bot token | From the Discord Developer Portal |
 | `BOT_SPEAK_TOKEN` | Generate with `openssl rand -hex 32` |
 | Domain name | Optional. Required only for public HTTPS `/speak` |
@@ -308,7 +415,7 @@ GCP (production):
 
 ```bash
 cd infra/environments/gcp
-cp terraform.tfvars.example terraform.tfvars   # edit: project ID, zone, SSH public key, ssh_allowed_cidrs
+cp terraform.tfvars.example terraform.tfvars   # edit: project ID, zone, SSH public key (~/.ssh/python-tts-gcp.pub), ssh_allowed_cidrs
 gcloud auth application-default login
 tofu init
 tofu fmt -check
@@ -339,6 +446,12 @@ For GCP, set `ssh_allowed_cidrs = ["35.235.240.0/20"]` so the firewall admits
 the IAP range (see [Access](#access)). The variable is required and
 `0.0.0.0/0` is rejected. The OCI network security group has no IAP equivalent:
 `ssh_allowed_cidrs` there must be your own administrative range.
+
+On GCP the instance also enables guest attributes so `gcloud` can pin the host
+key from the first connection. After `tofu apply`, check
+`gcloud compute instances get-guest-attributes python-tts-bot --zone us-central1-a --query-path=hostkeys/`;
+on an instance that already existed, reboot it if that lists nothing (see
+[Access](#access)).
 
 #### Variables
 
@@ -377,6 +490,10 @@ cp .env.vm.example .env.vm   # fill DISCORD_TOKEN, BOT_SPEAK_TOKEN, BOT_IMAGE; P
 # OCI variant, direct SSH from an allowlisted address:
 # ./scripts/deploy/vm-bootstrap-env.sh --host <PUBLIC_IP> --env-file ./.env.vm
 ```
+
+`--app-dir` (default `/opt/python-tts`) accepts only `/opt/<name>`,
+`/srv/<name>` or `/home/<--user>/<name>`, where `<name>` is a single component
+of letters, digits, `.`, `_` or `-` that does not start with `.` or `-`.
 
 The script installs `.env.vm` as `/opt/python-tts/.env.runtime` with mode `0600`
 and copies the compose file, Caddyfile, and deploy script. It refuses to run if
@@ -462,6 +579,7 @@ administration, tunnel it over IAP and query locally:
 
 ```bash
 gcloud compute ssh ubuntu@python-tts-bot --zone us-central1-a --tunnel-through-iap \
+  --ssh-key-file ~/.ssh/python-tts-gcp --strict-host-key-checking=yes \
   -- -L 10000:127.0.0.1:10000
 # then, in another terminal:
 curl http://127.0.0.1:10000/health
