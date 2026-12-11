@@ -1,86 +1,86 @@
-# Graph Report - python-tts  (2026-11-28)
+# Graph Report - python-tts  (2026-12-11)
 
 ## Corpus Check
-- 340 files · ~218,804 words
+- 354 files · ~227,813 words
 - Verdict: corpus is large enough that graph structure adds value.
 - Unclassified: 23 file(s) not represented in the graph (top: (none) 9, .example 7, .tftpl 2)
 
 ## Summary
-- 5043 nodes · 10491 edges · 255 communities (173 shown, 82 thin omitted)
-- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 798 edges (avg confidence: 0.93)
+- 5281 nodes · 10984 edges · 283 communities (194 shown, 89 thin omitted)
+- Extraction: 92% EXTRACTED · 8% INFERRED · 0% AMBIGUOUS · INFERRED: 841 edges (avg confidence: 0.93)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `eba23b34`
+- Built from commit: `852ef9bc`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - dependency_maintenance.py
-- test_tts_services.py
-- logging
-- RedisAudioQueue
-- InMemoryAudioQueue
-- dto/__init__.py
-- RuntimeTelemetry
-- DiscordCommands
 - container.py
-- SpeakController
-- DiscordBotClient
+- test_tts_queue_orchestrator_exits.py
+- RedisAudioQueue
+- TTSQueueOrchestrator
+- dto/__init__.py
+- tts_queue_orchestrator.py
+- ._resolve_locale
+- IAudioQueue
+- SpeakTextResult
+- AudioQueueItem
 - TestFishAudioEngine
-- AudioFile
+- engines.py
 - Config
 - DesktopAppLifecycleCoordinator
-- PostgreSQLConfigStorage
-- HTTPServer
-- MockVoiceChannel
-- AudioQueueItem
-- test_http_controllers.py
-- bootstrap.py
+- FakeConnection
+- Request
+- TTSRequest
+- FakeRedis
+- VoiceContextController
+- ConsoleNotificationService
 - TTSDeliveryEngine
 - test_twitch_provider.py
-- InitialSetupGUI
-- discord_commands.py
+- test_config_dialogs.py
+- test_discord_commands.py
 - ConfigureTTSUseCase
-- settings_gui_dialog.py
+- TTSCatalog
 - DesktopTTSBotClient
 - HotkeyManagerLike
-- bot.py
-- InMemoryRateLimiter
+- TestBotModule
+- http_controllers.py
 - ADR 0001: Record Architecture Decisions
-- ._create_main_layout
-- BotReadinessProbe
+- ConfigurationService
+- generate_architecture_diagrams.py
 - TestDiscordCommands
 - ADDED Requirements
-- TTSRequest
+- unittest_mock
 - RuntimeTTSCatalog
-- TestPyttsx3EngineIntegration
-- DesktopAppConfig
+- FileAudioCleanup
+- FakeDiscordChannel
 - GUIConfig
-- ConfigureTTSResult
-- PySystemTrayIcon
-- test_main_window.py
-- FishAudioSettings
+- TTSConfigLookup
+- test_notification_services.py
+- StreamPoller
+- test_tts_queue_failure_reporting.py
 - test_config_helpers.py
-- DiscordVoiceChannel
-- engines.py
-- DesktopAppMainWindowPresenter
+- .play_audio
+- test_tts_engines.py
+- ConfigureTTSResult
 - Small Cloud VM Deploy
-- ConfigurationRepository
-- KeyboardHookBackend
-- TestSpeakTextUseCase
+- DesktopAppConfig
+- desktop_app.py
+- speak_use_case.py
 - InMemoryConfigRepository
 - DiscordBotHttpTransport
-- DesktopConfigEnvironment
-- IVoiceChannel
-- desktop_app.py
+- ADDED Requirements
+- AudioFile
+- .create_default
 - MockAudioQueue
 - docs/README.md
 - Production Runbooks
 - DiscordSpeakRequestBuilder
 - test_discord_streams_commands.py
 - Core References And Their Practical Impact
-- _DesktopAppTTSStatusGateway
+- HotkeyTextCaptureSession
 - DesktopAppMainWindow
 - DesktopBotGateway
 - DesktopTTSExecutionPort
@@ -89,73 +89,74 @@
 - SystemTrayService
 - test_opentelemetry_runtime.py
 - StreamNotificationRepository
+- Requirements
 - resolve_ffmpeg_executable
 - ARCHITECTURE.md
 - quality_gates.py
 - Disaster Recovery Drills
-- RemoveStreamer
+- DiscordVoiceChannelRepository
 - test_bot_desktop_http_contract.py
-- os
+- DummyWidget
 - test_stream_notifications.py
-- generate_architecture_diagrams.py
-- VoiceContextResult
+- HTTPServer
+- HTTPSpeakPresenter
 - Environment Setup
 - SystemTrayIcon
-- TTSCatalog
+- VoiceRuntimeStatus
 - generated/README.md
 - Scripts Directory
 - InterfaceLanguagePreferenceRepository
-- .build
-- test_config_dialogs.py
+- DesktopTTSFlowService
+- DummyRoot
 - Environment Configuration
 - Testing
 - Dependency Maintenance
-- FakeDesktopBotGateway
-- tts_runtime.py
+- normalize_fish_audio_reference_id
+- DesktopTTSStatusDTO
 - OpenTelemetryRuntime
 - test_architecture_boundaries.py
 - .claude/agents/dana.md
-- Desktop App
+- entities.py
 - Release Checklist
 - dana.agent.md
 - .opencode/agents/dana.md
-- test_use_cases.py
+- DiscordBotClient
 - Distributed TTS System
 - DesktopTTSStatusGateway
 - DiscordStreamAnnouncer
-- asyncio
-- FakeInterfaceLanguagePreferenceRepository
+- JSONInterfaceLanguagePreferenceRepository
+- ConfigureInterfaceLanguageUseCase
 - Elite Upgrade Implementation Plan
-- _FakeCounter
-- SpeakTextResult
+- Project Architecture - Windows Desktop App And Discord Bot
+- RateLimitResult
 - Handoff: stream notifications (add-stream-notifications)
 - DiscordStreamsCommandHandler
 - deploy-gcp.sh
-- manual_integration_check.py
+- DiscordCommands
 - Deployment Guide
-- ConfigureInterfaceLanguageUseCase
+- fetch_observability_payload
 - TTSConfig
-- Runtime Flows
+- use_cases.py
 - _FakeProvider
-- pathlib
+- add-fish-audio-engine/design.md
 - JSONStreamNotificationRepository
 - _FakeSpan
 - TestSpeakControllerOverrideEdgeCases
 - .claude/skills/openspec-explore/SKILL.md
 - Docker + Postgres + Redis Deploy
 - application/stream_notifications.py
-- Project Rules
+- Runtime Flows
 - NotificationService
 - ConfigOverrideError
 - DesktopAppUIRuntimeCoordinator
 - vm-deploy.sh
-- .create_default
+- test_tts_services.py
 - FakeLanguageRepo
 - Any
 - PostgreSQLStreamNotificationRepository
 - TestConfigVoiceFallThrough
 - .claude/agents/nova.md
-- StreamSubscription
+- ._read_state
 - Backup And Restore Database
 - Desktop App Guide
 - nova.agent.md
@@ -163,28 +164,28 @@
 - Codacy Rules
 - PULL_REQUEST_TEMPLATE.md
 - .opencode/agents/nova.md
-- TestRateLimitPrecedesOverrideValidation
+- DiscordCommandTranslator
 - Container
-- add-fish-audio-engine/proposal.md
+- TTSFallbackChain
 - Explicit Contracts Guide
 - Shared Vs Runtime-Only Decision Guide
 - Staging And Rollback
 - Windows Build Guide
 - Runtime Threat Model
-- ._register_events
-- helix.py
+- explore.md
+- AddStreamer
 - 0007. Adopt Argo CD For Kubernetes GitOps Deployments
 - Bot/Desktop HTTP Contract
 - Documentation
 - BotQueueWorker
 - Handoff: one-command production deploy
-- get_config_directory
+- SystemTrayIconAdapter
 - Kubernetes Manifests
 - Architecture Transitions
 - Security Gates
 - GitHub Copilot Instructions
-- TTSEngine
-- EdgeTTSEngine
+- Project Rules
+- normalize_discord_locale
 - test_queue_worker_redis_integration.py
 - Python
 - FakeRepo
@@ -192,12 +193,12 @@
 - Python
 - FakeCursor
 - TestSpeakControllerConfigOverrideValidation
-- SendDesktopBotTestMessageUseCase
+- Fish Audio TTS Engine
 - ADDED Requirements
 - __init__
 - .github/skills/openspec-explore/SKILL.md
-- restore_process_environment
-- explore.md
+- _FakeCounter
+- JoinVoiceChannelUseCase
 - Chaos Testing
 - Mutation Testing
 - Infrastructure
@@ -205,10 +206,12 @@
 - opsx-explore.prompt.md
 - Load Testing
 - Documentation Organization
+- BotReadinessProbe
 - ADR 0009: Reach The Production Host Through IAP And Deploy From The Maintainer's Machine
 - add-fish-audio-engine/tasks.md
 - release.sh
 - ADR 0002: Use Postgres For Production Bot Configuration
+- Requirement: Deploy over IAP
 - ADR 0003: Use Redis For Queue Coordination
 - test_stream_notification_repositories.py
 - ADR 0004: Use OpenTelemetry With No-Op Fallback
@@ -216,235 +219,254 @@
 - ADR 0005: Require Staging And Rollback For Production Deploys
 - ADR 0006: Use OpenTofu As The Infrastructure Baseline
 - add-stream-notifications/proposal.md
-- CheckDesktopBotConnectionUseCase
-- FetchDesktopBotVoiceContextUseCase
-- DummyTextWidget
-- _FakeFishSession
+- NullSystemTrayIcon
+- TestTTSConfig
+- ._cors_middleware
+- DesktopConfigEnvironment
+- DiscordVoiceChannel
 - Requirement: Streamers are registered by name or URL
+- test_system_tray_service_start_returns_true_only_after_running_confirmation
+- TODO
+- one-command-deploy/tasks.md
+- SecurityTestChannel
 - Requirement: Announcement channel is configured per server
 - Requirement: Unregistering removes the active announcement
-- settings.py
+- TTSEnginePort
+- .__init__
 - Requirement: Going live posts one announcement
 - Requirement: Management commands require Manage Server
-- test_discord_presenters.py
+- language
+- discord_presenters.py
 - Requirement: Announcement state survives restarts
 - Requirement: Discord-side failures are contained
 - Requirement: Feature is optional and credentials stay private
 - Requirement: Going offline deletes the announcement
 - Requirement: Registrations are scoped per server and capped
+- Any
+- Proposal
+- _null_span_context
+- test_system_tray_service_start_returns_false_when_tray_thread_exits_early
+- .autocomplete_registrations
+- Requirement: Error classification
+- one-command-deploy/proposal.md
+- TestConfigOverrideErrorDoesNotLeakInternals
+- Requirement: Configuration parameter mapping
+- Requirement: Credential and model configuration
+- Design
+- Changelog
+- Requirement: Configuration override validation on the HTTP entrypoint
+- Requirement: Fish Audio engine selection
+- .get_status
+- Requirement: Voice identifier shape validation
 
 ## God Nodes (most connected - your core abstractions)
-1. `TTSConfig` - 165 edges
-2. `AudioQueueItem` - 100 edges
-3. `TTSRequest` - 86 edges
+1. `TTSConfig` - 168 edges
+2. `AudioQueueItem` - 110 edges
+3. `TTSRequest` - 90 edges
 4. `Container` - 79 edges
 5. `Config` - 75 edges
 6. `RedisAudioQueue` - 70 edges
 7. `DesktopApp` - 69 edges
-8. `SpeakController` - 68 edges
-9. `SpeakTextResult` - 63 edges
-10. `DiscordCommands` - 59 edges
+8. `SpeakTextResult` - 68 edges
+9. `SpeakController` - 68 edges
+10. `TTSQueueOrchestrator` - 64 edges
 
 ## Surprising Connections (you probably didn't know these)
 - `D3. Platform inference lives in application, URL parsing per provider` --references--> `AddStreamer`  [INFERRED]
   openspec/changes/add-stream-notifications/design.md → src/application/stream_notifications.py
 - `D4. Data model keyed by `(guild_id, platform, channel_id)`` --references--> `RemoveStreamer`  [INFERRED]
   openspec/changes/add-stream-notifications/design.md → src/application/stream_notifications.py
+- `4. Discord announcer and commands (presentation)` --references--> `RemoveStreamer`  [INFERRED]
+  openspec/changes/add-stream-notifications/tasks.md → src/application/stream_notifications.py
 - `Notes` --references--> `Container`  [INFERRED]
   docs/architecture/diagrams/bot-runtime.md → src/bot_runtime/container.py
 - `D8. Settings` --references--> `Config`  [INFERRED]
   openspec/changes/add-stream-notifications/design.md → src/bot_runtime/settings.py
-- `New Capabilities` --references--> `TTSConfig`  [INFERRED]
-  openspec/changes/add-fish-audio-engine/proposal.md → src/core/entities.py
 
 ## Import Cycles
 - None detected.
 
-## Communities (255 total, 82 thin omitted)
+## Communities (283 total, 89 thin omitted)
 
 ### Community 0 - "dependency_maintenance.py"
-Cohesion: 0.10
+Cohesion: 0.09
 Nodes (30): build_parser(), build_requirement_report(), command_pin(), command_report(), command_validate(), get_installed_version(), get_outdated_versions(), is_safe_python_executable() (+22 more)
 
-### Community 1 - "test_tts_services.py"
-Cohesion: 0.04
-Nodes (24): DesktopTTSFlowService, DesktopTTSStatusUseCase, build_tts_engine_chain(), TTSFallbackChain, DesktopAppTTSService, DiscordTTSService, FakeEngine, test_desktop_tts_flow_service_ignores_blank_text() (+16 more)
+### Community 1 - "container.py"
+Cohesion: 0.03
+Nodes (13): _configure_logging(), main(), run(), AudioQueueHealthPort, BotReadinessConfig, ConfigRepositoryHealthPort, DiscordClientReadinessPort, QueueWorkerReadinessPort (+5 more)
 
-### Community 2 - "logging"
+### Community 2 - "test_tts_queue_orchestrator_exits.py"
+Cohesion: 0.04
+Nodes (21): Decisions, Error types live in `src/core/`, The adapter decides the type, VoiceChannelError, VoiceConnectionError, VoicePermissionError, FailingConfigRepository, failure_exits() (+13 more)
+
+### Community 4 - "TTSQueueOrchestrator"
 Cohesion: 0.05
-Nodes (9): BotSpeakRequestDTO, is_system_tray_available(), UILogHandler, configure_pyttsx3_engine(), list_pyttsx3_voices(), _normalize_voice_token(), Pyttsx3EngineLike, Pyttsx3VoiceLike (+1 more)
-
-### Community 3 - "RedisAudioQueue"
-Cohesion: 0.08
-Nodes (16): AudioQueueStatusDTO, AudioQueueItemStatus, _build_status_dto(), _item_from_payload(), _item_to_payload(), _normalize_guild_id(), _null_span_context, RedisAudioQueue (+8 more)
-
-### Community 4 - "InMemoryAudioQueue"
-Cohesion: 0.04
-Nodes (27): SecurityTestRepository, test_security_valid_scenario(), test_security_vulnerability(), SpeakTextInputDTO, TTSQueueOrchestrator, VoiceChannelResolutionService, InMemoryAudioQueue, build_speak_use_case() (+19 more)
+Nodes (15): SecurityTestRepository, test_security_valid_scenario(), test_security_vulnerability(), TTSQueueOrchestrator, InMemoryAudioQueue, MockAudioCleanup, MockConfigRepository, MockTTSEngine (+7 more)
 
 ### Community 5 - "dto/__init__.py"
 Cohesion: 0.03
-Nodes (24): AudioQueueItemStatusDTO, BotHealthResponseDTO, BotReadinessResponseDTO, BotRuntimeErrorRateDTO, DesktopTTSServiceStatusDTO, DiscordVoiceChannelCacheStatsDTO, HotkeyManagerStatusDTO, HotkeyServiceStatusDTO (+16 more)
+Nodes (26): AudioQueueItemStatusDTO, BotDependencyReadinessDTO, BotHealthResponseDTO, BotReadinessResponseDTO, BotRuntimeErrorRateDTO, BotSpeakRequestDTO, DesktopTTSServiceStatusDTO, DiscordVoiceChannelCacheStatsDTO (+18 more)
 
-### Community 6 - "RuntimeTelemetry"
-Cohesion: 0.13
-Nodes (3): NullRuntimeSpan, RuntimeSpan, RuntimeTelemetry
-
-### Community 7 - "DiscordCommands"
-Cohesion: 0.10
-Nodes (14): DiscordCommands, about(), config(), config_reset(), join(), leave(), server_config(), server_config_reset() (+6 more)
-
-### Community 8 - "container.py"
-Cohesion: 0.03
-Nodes (9): JoinVoiceChannelUseCase, LeaveVoiceChannelUseCase, AudioQueueStatusView, IAudioFileCleanup, IAudioQueue, IConfigRepository, IInputListener, IVoiceChannelRepository (+1 more)
-
-### Community 9 - "SpeakController"
+### Community 6 - "tts_queue_orchestrator.py"
 Cohesion: 0.07
-Nodes (3): SpeakController, TestConfigOverrideErrorDoesNotLeakInternals, TestSpeakController
+Nodes (12): Stages return a failure value, one function records it, 1. Typed voice errors, 2. Split queue item processing, 3. Integration, Tasks, NullRuntimeSpan, NullRuntimeSpanContext, RuntimeSpan (+4 more)
+
+### Community 7 - "._resolve_locale"
+Cohesion: 0.14
+Nodes (11): about(), config(), config_reset(), leave(), server_config(), server_config_reset(), speak(), streams_add() (+3 more)
+
+### Community 9 - "SpeakTextResult"
+Cohesion: 0.07
+Nodes (9): SpeakTextResult, SpeakController, test_desktop_client_posts_speak_request_to_bot_http_endpoint(), start_processing_for_item(), start_processing_for_item(), start_processing_for_item(), start_processing_for_item(), _FakeSpanContext (+1 more)
+
+### Community 10 - "AudioQueueItem"
+Cohesion: 0.04
+Nodes (14): AudioQueueItem, RecordingTelemetry, _FakeSpan, _FakeSpanContext, TestBotQueueWorker, start_consumer_span(), start_internal_span(), start_processing_for_item() (+6 more)
 
 ### Community 11 - "TestFishAudioEngine"
-Cohesion: 0.12
-Nodes (4): _FakeFishResponse, _patch_fish_session(), TestFishAudioEngine, _tracking_create()
-
-### Community 12 - "AudioFile"
 Cohesion: 0.06
-Nodes (13): Requirement: Configuration parameter mapping, Scenario: Audio returned in a playable format, Scenario: Default rate maps to neutral speed, Scenario: High rate stays within the accepted maximum, Scenario: Low rate clamped to the accepted minimum, 5. Tests, AudioFile, GTTSEngine (+5 more)
+Nodes (12): Capabilities, Impact, Modified Capabilities, New Capabilities, What Changes, Why, FishAudioEngine, _FakeFishResponse (+4 more)
+
+### Community 12 - "engines.py"
+Cohesion: 0.10
+Nodes (9): _cleanup_temp_audio_file_when_done(), _cleanup(), _create_temp_audio_path(), _remove_temp_audio_file(), configure_pyttsx3_engine(), list_pyttsx3_voices(), _normalize_voice_token(), Pyttsx3VoiceLike (+1 more)
 
 ### Community 13 - "Config"
-Cohesion: 0.07
-Nodes (39): Config, restore_process_environment(), _stream_env(), test_a_blank_twitch_pair_counts_as_unset_and_logs_nothing(), test_a_partial_twitch_pair_disables_the_feature_without_failing_startup(), test_config_accepts_a_padded_fish_voice_id_at_boot(), test_config_accepts_fish_audio_engine_when_key_is_present(), test_config_accepts_postgres_backend_when_database_url_is_present() (+31 more)
+Cohesion: 0.06
+Nodes (42): _clear_stale_dotenv_values(), Config, _load_environment_snapshot(), _read_dotenv_values(), restore_process_environment(), _stream_env(), test_a_blank_twitch_pair_counts_as_unset_and_logs_nothing(), test_a_partial_twitch_pair_disables_the_feature_without_failing_startup() (+34 more)
 
 ### Community 14 - "DesktopAppLifecycleCoordinator"
 Cohesion: 0.06
 Nodes (13): DesktopAppLifecycleCoordinator, DesktopTTSProcessorLike, HotkeyManagerLike, NotificationServiceLike, test_runtime_lifecycle_process_pending_ui_action_runs_next_action(), test_runtime_lifecycle_run_main_loop_falls_back_to_input_when_console_backend_is_unavailable(), test_runtime_lifecycle_run_main_loop_processes_ui_actions_while_tray_is_running(), test_runtime_lifecycle_run_main_loop_shows_main_window_when_tkinter_is_available() (+5 more)
 
-### Community 15 - "PostgreSQLConfigStorage"
-Cohesion: 0.07
-Nodes (9): main(), migrate(), IConfigStorage, PostgreSQLConfigStorage, FakeConnection, FakeCursor, test_postgres_storage_deletes_config(), test_postgres_storage_saves_and_loads_config() (+1 more)
-
-### Community 16 - "HTTPServer"
-Cohesion: 0.07
-Nodes (14): _append_vary_origin(), HTTPServer, _null_span_context, test_bot_health_endpoint_smoke(), test_http_server_applies_cors_headers_for_allowed_origin(), test_http_server_configures_max_request_body_size(), test_http_server_does_not_apply_cors_headers_for_unlisted_origin(), test_http_server_exposes_health_version_and_about_routes() (+6 more)
-
-### Community 17 - "MockVoiceChannel"
+### Community 17 - "TTSRequest"
 Cohesion: 0.08
-Nodes (5): SecurityTestChannel, __init__(), MockVoiceChannel, ResolutionRepository, TestVoiceChannelResolutionService
+Nodes (6): VoiceChannelResolutionService, TTSRequest, MockVoiceChannel, ResolutionRepository, TestVoiceChannelResolutionService, TestTTSRequest
 
-### Community 18 - "AudioQueueItem"
-Cohesion: 0.05
-Nodes (4): AudioQueueItem, RecordingTelemetry, FakeRedis, TestRedisAudioQueue
-
-### Community 19 - "test_http_controllers.py"
-Cohesion: 0.11
-Nodes (6): VoiceContextQueryDTO, GetCurrentVoiceContextUseCase, VoiceContextController, _FakeSpan, _FakeSpanContext, TestVoiceContextController
-
-### Community 20 - "bootstrap.py"
-Cohesion: 0.07
-Nodes (11): Pyttsx3Adapter, create_system_tray_icon(), create_desktop_application(), build_notification_service(), build_tts_processor(), DesktopAppTTSProcessor, ConsoleNotificationService, LocalPyTTSX3Engine (+3 more)
+### Community 19 - "VoiceContextController"
+Cohesion: 0.18
+Nodes (4): VoiceContextQueryDTO, GetCurrentVoiceContextUseCase, VoiceContextController, TestVoiceContextController
 
 ### Community 22 - "test_twitch_provider.py"
-Cohesion: 0.05
+Cohesion: 0.06
 Nodes (41): LookupStatus, AiohttpTransport, HttpResponse, HttpTransport, TransportError, assert_no_secret(), calls_to(), Clock (+33 more)
 
-### Community 23 - "InitialSetupGUI"
-Cohesion: 0.13
-Nodes (8): ConfigDialogsPresenter, DialogFeedback, InitialSetupResult, InitialSetupGUI, test_config_dialogs_presenter_builds_initial_setup_result(), test_config_dialogs_presenter_validates_initial_setup(), test_console_initial_setup_handles_invalid_ids_and_defaults(), test_initial_setup_gui_skip_discord_sets_result_and_destroys_root()
+### Community 23 - "test_config_dialogs.py"
+Cohesion: 0.10
+Nodes (17): ConfigDialogsPresenter, DialogFeedback, InitialSetupResult, InitialSetupGUI, DummyVar, test_config_dialogs_presenter_builds_initial_setup_result(), test_config_dialogs_presenter_validates_initial_setup(), test_console_initial_setup_handles_invalid_ids_and_defaults() (+9 more)
 
-### Community 24 - "discord_commands.py"
-Cohesion: 0.06
-Nodes (13): D7. Presentation, VoiceRuntimeStatus, DependencyVoiceRuntimeAvailability, DiscordAboutCommandHandler, command_text(), DiscordCommandTranslator, DiscordLocaleResolver, DiscordMessageCatalog (+5 more)
+### Community 24 - "test_discord_commands.py"
+Cohesion: 0.15
+Nodes (5): DiscordLocaleResolver, supported_locales(), supported_message_locales(), TestDiscordI18n, test_streams_messages_exist_in_every_locale()
 
 ### Community 25 - "ConfigureTTSUseCase"
-Cohesion: 0.06
-Nodes (6): ConfigureTTSUseCase, TestConfigureTTSUseCase, TestConfigureTTSUseCaseRejectionPaths, _refuse(), TestFishAudioStoresWhatItValidated, TestVoiceChannelUseCases
+Cohesion: 0.05
+Nodes (7): TTSConfigurationData, ConfigureTTSUseCase, IConfigRepository, TestConfigureTTSUseCase, TestConfigureTTSUseCaseRejectionPaths, _refuse(), TestFishAudioStoresWhatItValidated
+
+### Community 26 - "TTSCatalog"
+Cohesion: 0.14
+Nodes (4): TTSCatalog, DiscordAboutCommandHandler, DiscordConfigCommandHandler, DiscordMessageCatalog
 
 ### Community 28 - "HotkeyManagerLike"
-Cohesion: 0.12
-Nodes (3): ConfigurationCoordinatorLike, HotkeyManagerLike, NotificationFeedbackPort
+Cohesion: 0.09
+Nodes (4): ConfigurationCoordinatorLike, HotkeyManagerLike, NotificationFeedbackPort, NotificationInfoPort
 
-### Community 29 - "bot.py"
-Cohesion: 0.12
-Nodes (5): _configure_logging(), main(), run(), TestBot, TestBotModule
-
-### Community 30 - "InMemoryRateLimiter"
-Cohesion: 0.16
-Nodes (9): RateLimiter, RateLimitRequest, InMemoryRateLimiter, test_in_memory_rate_limiter_allows_requests_under_limit(), test_in_memory_rate_limiter_blocks_requests_over_limit(), test_in_memory_rate_limiter_evicts_expired_scopes(), test_in_memory_rate_limiter_isolates_scopes(), test_in_memory_rate_limiter_reopens_scope_after_window() (+1 more)
+### Community 30 - "http_controllers.py"
+Cohesion: 0.11
+Nodes (10): RateLimiter, RateLimitRequest, InMemoryRateLimiter, test_in_memory_rate_limiter_allows_requests_under_limit(), test_in_memory_rate_limiter_blocks_requests_over_limit(), test_in_memory_rate_limiter_evicts_expired_scopes(), test_in_memory_rate_limiter_isolates_scopes(), test_in_memory_rate_limiter_reopens_scope_after_window() (+2 more)
 
 ### Community 31 - "ADR 0001: Record Architecture Decisions"
 Cohesion: 0.33
 Nodes (5): ADR 0001: Record Architecture Decisions, Consequences, Context, Decision, Status
 
-### Community 32 - "._create_main_layout"
-Cohesion: 0.24
-Nodes (3): build_action_buttons(), build_header(), build_help_section()
+### Community 32 - "ConfigurationService"
+Cohesion: 0.10
+Nodes (5): ConfigInterface, ConfigurationService, test_configuration_service_falls_back_to_console_when_gui_is_disabled(), test_configuration_service_falls_back_to_console_when_gui_raises(), test_configuration_service_uses_gui_when_preferred_and_available()
 
-### Community 33 - "BotReadinessProbe"
-Cohesion: 0.06
-Nodes (17): BotDependencyReadinessDTO, AudioQueueHealthPort, BotReadinessConfig, BotReadinessProbe, ConfigRepositoryHealthPort, ConfigStorageHealthPort, DatabaseConnectionPort, DatabaseCursorPort (+9 more)
+### Community 33 - "generate_architecture_diagrams.py"
+Cohesion: 0.09
+Nodes (13): sanitize_leak_prone_env(), tmp_path(), main(), test_basic_functionality(), test_dependencies(), test_discord_integration(), test_file_structure(), DiagramTarget (+5 more)
 
 ### Community 35 - "ADDED Requirements"
-Cohesion: 0.04
-Nodes (45): Anyone in a guild can choose the voice, Configuration, Credential status, Failure modes, Fish Audio TTS Engine, How billing actually behaves, Privacy, Selecting a voice (+37 more)
+Cohesion: 0.25
+Nodes (7): ADDED Requirements, Requirement: Engine scope limited to the bot runtime, Requirement: Temporary audio lifecycle, Scenario: Cancelled synthesis removes its artifact, Scenario: Desktop engine picker omits Fish Audio, Scenario: Desktop reaches Fish Audio only through the bot, Scenario: Failed synthesis removes its artifact
 
-### Community 36 - "TTSRequest"
-Cohesion: 0.04
-Nodes (18): Notes, BotRuntimeObservabilityDTO, NullRuntimeSpanContext, SpeakTextUseCase, BotRuntimeTelemetry, NoOpBotRuntimeTelemetry, TTSRequest, load() (+10 more)
+### Community 36 - "unittest_mock"
+Cohesion: 0.18
+Nodes (4): InMemoryBotRuntimeTelemetry, test_bot_health_endpoint_smoke(), test_bot_observability_sli_baseline_smoke(), test_runtime_observability_snapshot_is_empty_when_no_data_exists()
 
 ### Community 37 - "RuntimeTTSCatalog"
 Cohesion: 0.08
 Nodes (8): TTSVoiceOption, RuntimeTTSCatalog, MockTTSCatalog, TestFishAudioIsAbsentFromCatalogAndDesktop, list_voice_options(), test_runtime_tts_catalog_caches_pyttsx3_voice_enumeration(), test_runtime_tts_catalog_exposes_pyttsx3_voice_names_as_selectable_values(), test_runtime_tts_catalog_includes_edge_tts_profiles()
 
-### Community 39 - "DesktopAppConfig"
+### Community 38 - "FileAudioCleanup"
 Cohesion: 0.08
-Nodes (3): EnvironmentUpdater, DesktopAppConfig, ConfigurationValidator
+Nodes (5): FileAudioCleanup, GTTSEngine, Pyttsx3Engine, TestGTTSEngineIntegration, TestPyttsx3EngineIntegration
+
+### Community 39 - "FakeDiscordChannel"
+Cohesion: 0.14
+Nodes (6): build_adapter(), connected_client(), FakeDiscordChannel, FakeVoiceClient, forbidden_error(), TestDiscordVoiceChannelErrors
 
 ### Community 40 - "GUIConfig"
 Cohesion: 0.13
 Nodes (4): User-supplied `reference_id` instead of a curated catalog, GUIConfig, _bind(), _on_mousewheel()
 
-### Community 41 - "ConfigureTTSResult"
-Cohesion: 0.14
-Nodes (8): 12. Third review round applied, 4. Validation and presentation, ConfigureTTSResult, TTSConfigurationData, _BaseConfigEmbedBuilder, DiscordConfigCommandHandler, DiscordServerConfigCommandHandler, _VoiceSelection
+### Community 42 - "test_notification_services.py"
+Cohesion: 0.11
+Nodes (5): PySystemTrayIcon, test_py_system_tray_icon_quit_with_handler_delegates_without_hiding(), test_py_system_tray_icon_quit_without_handler_only_hides_tray(), test_py_system_tray_icon_status_click_delegates_to_open_handler(), test_py_system_tray_icon_uses_open_as_default_menu_action()
 
-### Community 43 - "test_main_window.py"
-Cohesion: 0.18
-Nodes (14): build_main_window(), DummyLabel, DummyRoot, DummyVar, test_main_window_clear_logs_resets_widget_and_pushes_log(), test_main_window_drain_logs_appends_messages_and_reschedules(), test_main_window_drain_ui_actions_runs_callback_and_reschedules(), test_main_window_handle_refresh_voice_context_updates_voice_context_message() (+6 more)
+### Community 43 - "StreamPoller"
+Cohesion: 0.15
+Nodes (13): PollSummary, PollPort, StreamPoller, CountingPoll, test_a_stopped_poller_can_start_again(), test_an_exception_in_a_check_does_not_end_the_loop(), test_first_check_does_not_wait_for_the_interval(), test_first_check_runs_immediately_then_repeats_each_interval() (+5 more)
+
+### Community 44 - "test_tts_queue_failure_reporting.py"
+Cohesion: 0.10
+Nodes (7): DepartedMemberResolution, FailingTTSEngine, FailingVoiceChannel, HangingVoiceChannel, process_failure(), RecordingTelemetry, TestVoicePlaybackFailureReporting
 
 ### Community 45 - "test_config_helpers.py"
-Cohesion: 0.13
-Nodes (16): build_updated_config(), normalize_optional_text(), prompt_numeric_input(), resolve_text_value(), validate_numeric_field(), test_build_updated_config_applies_new_values(), test_build_updated_config_preserves_existing_values_for_none_fields(), test_normalize_optional_text_returns_none_for_blank_value() (+8 more)
+Cohesion: 0.11
+Nodes (18): build_updated_config(), normalize_optional_text(), prompt_numeric_input(), resolve_text_value(), validate_numeric_field(), ConsoleConfig, test_console_config_keeps_existing_values_when_inputs_are_blank(), test_build_updated_config_applies_new_values() (+10 more)
 
-### Community 47 - "engines.py"
-Cohesion: 0.05
-Nodes (16): Constraints, Context, Measured facts, 10. Second review round applied, 3. Runtime wiring, 8. Review findings applied, ITTSEngine, _cleanup_temp_audio_file_when_done() (+8 more)
+### Community 47 - "test_tts_engines.py"
+Cohesion: 0.06
+Nodes (11): 3. Runtime wiring, EdgeTTSEngine, FishAudioSettings, RoutedTTSEngine, TTSEngineFactory, TestEdgeTTSEngine, TestFishAudioSettingsDoNotDiscloseTheKey, TestGTTSEngine (+3 more)
 
-### Community 48 - "DesktopAppMainWindowPresenter"
-Cohesion: 0.19
-Nodes (6): DesktopAppMainWindowPresenter, MainWindowMessage, test_main_window_presenter_builds_incomplete_config_message_with_local_fallback(), test_main_window_presenter_builds_invalid_value_message(), test_main_window_presenter_builds_ready_config_message(), test_main_window_presenter_builds_success_status()
+### Community 48 - "ConfigureTTSResult"
+Cohesion: 0.24
+Nodes (4): 4. Validation and presentation, ConfigureTTSResult, _BaseConfigEmbedBuilder, DiscordServerConfigCommandHandler
 
 ### Community 49 - "Small Cloud VM Deploy"
-Cohesion: 0.07
-Nodes (29): 1. Prerequisites, 2. Provision with OpenTofu, 3. Runtime env file, 4. First deploy, Access, Architecture, Destroy, Disaster recovery (+21 more)
-
-### Community 50 - "ConfigurationRepository"
-Cohesion: 0.12
-Nodes (8): DiscordConfig, HotkeyConfig, InterfaceConfig, NetworkConfig, ConfigurationRepository, test_configuration_repository_loads_defaults_when_file_missing(), test_configuration_repository_returns_defaults_on_invalid_json(), test_hotkey_config_keys_property()
-
-### Community 51 - "KeyboardHookBackend"
 Cohesion: 0.06
-Nodes (13): is_keyboard_backend_available(), KeyboardHookBackend, create_default_cleanup_service(), HotkeyCaptureResult, HotkeyTextCaptureSession, KeyboardCleanupService, test_hotkey_capture_session_ignores_empty_capture_and_reset_clears_state(), test_hotkey_capture_session_returns_result_for_completed_text() (+5 more)
+Nodes (30): 1. Prerequisites, 2. Provision with OpenTofu, 3. Runtime env file, 4. First deploy, Access, Architecture, Destroy, Disaster recovery (+22 more)
+
+### Community 50 - "DesktopAppConfig"
+Cohesion: 0.04
+Nodes (23): load_env_file(), main(), test_discord_request(), EnvironmentUpdater, DesktopAppConfig, DiscordConfig, get_default_bot_speak_token(), HotkeyConfig (+15 more)
+
+### Community 51 - "desktop_app.py"
+Cohesion: 0.03
+Nodes (21): KeyboardHookBackend, is_pyttsx3_available(), Pyttsx3Adapter, create_system_tray_icon(), create_desktop_application(), build_hotkey_manager(), build_notification_service(), build_tts_processor() (+13 more)
+
+### Community 52 - "speak_use_case.py"
+Cohesion: 0.05
+Nodes (8): Notes, Bot `/speak`, BotRuntimeObservabilityDTO, SpeakTextInputDTO, SpeakTextUseCase, BotRuntimeTelemetry, NoOpBotRuntimeTelemetry, TestSpeakTextUseCase
 
 ### Community 54 - "DiscordBotHttpTransport"
+Cohesion: 0.22
+Nodes (3): BotErrorResponseDTO, DiscordBotHttpResponse, DiscordBotHttpTransport
+
+### Community 55 - "ADDED Requirements"
 Cohesion: 0.10
-Nodes (6): BotErrorResponseDTO, _process(), DiscordBotHttpResponse, DiscordBotHttpTransport, command_translation(), normalize_discord_locale()
+Nodes (19): ADDED Requirements, Purpose, Requirement: Every failed item is recorded consistently, Requirement: Timeouts keep their own codes, Requirement: Unrelated failures are not reported as voice failures, Requirement: Voice connection failures are reported as such, Requirement: Voice permission refusals are reported as such, Scenario: Connection attempt times out (+11 more)
 
-### Community 56 - "IVoiceChannel"
-Cohesion: 0.05
-Nodes (3): VoiceChannelResolution, IVoiceChannel, DiscordVoiceChannelRepository
+### Community 56 - "AudioFile"
+Cohesion: 0.03
+Nodes (21): Goals / Non-Goals, VoiceChannelResolution, AudioFile, IAudioFileCleanup, IInputListener, ITTSEngine, IVoiceChannel, IVoiceChannelRepository (+13 more)
 
-### Community 57 - "desktop_app.py"
-Cohesion: 0.05
-Nodes (14): DesktopConfigurationSaveResultDTO, DesktopConfigurationApplicationService, DesktopConfigurationCoordinator, create_desktop_application(), main(), DesktopAppStatusBuilder, ConfigurationService, test_configuration_application_service_applies_config_side_effects() (+6 more)
+### Community 57 - ".create_default"
+Cohesion: 0.03
+Nodes (30): TTSExecutionResult, prepare_tts_text(), DesktopConfigurationApplicationService, DesktopConfigurationCoordinator, DesktopApp, DesktopAppHotkeyHandler, DesktopAppTTSResultPresenter, HotkeyEvent (+22 more)
 
 ### Community 59 - "docs/README.md"
 Cohesion: 0.20
@@ -455,20 +477,28 @@ Cohesion: 0.07
 Nodes (30): Alertmanager Incident Routing, Contain, Contain, Contain, Engine Degradation, First Response, Follow-Up, Follow-Up (+22 more)
 
 ### Community 61 - "DiscordSpeakRequestBuilder"
-Cohesion: 0.12
-Nodes (8): DiscordSpeakPreparationResult, DiscordSpeakRequestBuilder, TTSConfigLookup, _config_use_case_stub(), test_builder_creates_request_with_voice_override(), test_builder_requires_guild_id(), TestFishAudioVoiceFallThrough, TestSuppliedProviderVoiceSignal
+Cohesion: 0.22
+Nodes (6): DiscordSpeakRequestBuilder, _config_use_case_stub(), test_builder_creates_request_with_voice_override(), test_builder_requires_guild_id(), TestFishAudioVoiceFallThrough, TestSuppliedProviderVoiceSignal
 
 ### Community 62 - "test_discord_streams_commands.py"
-Cohesion: 0.09
-Nodes (58): AddStreamerResult, RemoveStreamerResult, StreamListing, __init__(), announcer_for(), assert_logged_class_only(), build_real_commands(), handler() (+50 more)
+Cohesion: 0.10
+Nodes (55): AddStreamerResult, RemoveStreamerResult, StreamListing, announcer_for(), assert_logged_class_only(), build_real_commands(), http_error(), interaction() (+47 more)
 
 ### Community 63 - "Core References And Their Practical Impact"
 Cohesion: 0.09
 Nodes (22): Building Evolutionary Architectures, Clean Architecture, Clean Code, Concepts The Repository Intentionally Applies, Concepts To Apply Carefully, Core References And Their Practical Impact, Design Patterns: Elements of Reusable Object-Oriented Software (GoF), Designing Data-Intensive Applications (+14 more)
 
-### Community 64 - "_DesktopAppTTSStatusGateway"
-Cohesion: 0.14
-Nodes (3): is_pyttsx3_available(), _DesktopAppTTSStatusGateway, test_pyttsx3_adapter_reports_availability_from_module_state()
+### Community 64 - "HotkeyTextCaptureSession"
+Cohesion: 0.11
+Nodes (9): is_keyboard_backend_available(), HotkeyCaptureResult, HotkeyTextCaptureSession, test_hotkey_capture_session_ignores_empty_capture_and_reset_clears_state(), test_hotkey_capture_session_returns_result_for_completed_text(), test_hotkey_capture_session_supports_alias_keys_and_backspace(), test_keyboard_hook_backend_delegates_to_keyboard_module(), test_keyboard_hook_backend_handles_missing_library_gracefully() (+1 more)
+
+### Community 65 - "DesktopAppMainWindow"
+Cohesion: 0.05
+Nodes (22): DesktopAppMainWindow, DesktopAppMainWindowPresenter, MainWindowMessage, build_main_window(), DummyLabel, DummyRoot, DummyTextWidget, DummyVar (+14 more)
+
+### Community 66 - "DesktopBotGateway"
+Cohesion: 0.06
+Nodes (10): CheckDesktopBotConnectionUseCase, DesktopBotGateway, FetchDesktopBotVoiceContextUseCase, SendDesktopBotTestMessageUseCase, FakeDesktopBotGateway, test_check_desktop_bot_connection_requires_bot_url(), test_fetch_desktop_bot_voice_context_requires_member_id(), test_send_desktop_bot_test_message_delegates_to_gateway() (+2 more)
 
 ### Community 68 - "Windows Bot Deploy With WinSW"
 Cohesion: 0.10
@@ -476,63 +506,63 @@ Nodes (21): 1. Download WinSW, 2.5. Prepare the server `.env`, 2. Copy the XML t
 
 ### Community 69 - "on_ready"
 Cohesion: 0.10
-Nodes (10): Context, D6. Poller runtime in `bot_runtime/`, Design, Goals / Non-Goals, Migration Plan, Risks / Trade-offs, 5. Runtime wiring and configuration, on_ready() (+2 more)
+Nodes (14): Context, Design, Goals / Non-Goals, Migration Plan, Risks / Trade-offs, 2. Persistence, 3. Twitch provider, 4. Discord announcer and commands (presentation) (+6 more)
 
 ### Community 70 - "SystemTrayService"
-Cohesion: 0.04
-Nodes (14): SystemTrayStatusDTO, NullSystemTrayIcon, SystemTrayService, test_null_system_tray_icon_is_never_available(), test_py_system_tray_icon_quit_with_handler_delegates_without_hiding(), test_py_system_tray_icon_quit_without_handler_only_hides_tray(), test_py_system_tray_icon_status_click_delegates_to_open_handler(), test_py_system_tray_icon_uses_open_as_default_menu_action() (+6 more)
+Cohesion: 0.09
+Nodes (4): SystemTrayService, test_system_tray_service_get_status_reflects_runtime(), test_system_tray_service_initialize_sets_handlers(), test_system_tray_service_notify_respects_configuration()
 
 ### Community 71 - "test_opentelemetry_runtime.py"
 Cohesion: 0.10
 Nodes (12): _FakeMetricExporter, _FakeMetricReader, _FakePropagate, _FakeResource, _FakeSpanExporter, _FakeSpanKind, _FakeSpanProcessor, _FakeStatus (+4 more)
 
 ### Community 72 - "StreamNotificationRepository"
-Cohesion: 0.06
-Nodes (14): Desktop App, Discord Bot, Entry Points, Bot `/speak`, Bot stream notifications (bot runtime only), Shared flow examples, ConfigureStreamsChannel, ListStreamers (+6 more)
+Cohesion: 0.07
+Nodes (4): Discord Bot, StreamAnnouncer, StreamNotificationRepository, StreamStatusProvider
+
+### Community 73 - "Requirements"
+Cohesion: 0.10
+Nodes (19): Purpose, Requirement: Every failed item is recorded consistently, Requirement: Timeouts keep their own codes, Requirement: Unrelated failures are not reported as voice failures, Requirement: Voice connection failures are reported as such, Requirement: Voice permission refusals are reported as such, Requirements, Scenario: Connection attempt times out (+11 more)
 
 ### Community 74 - "resolve_ffmpeg_executable"
-Cohesion: 0.19
+Cohesion: 0.24
 Nodes (6): has_ffmpeg_runtime(), _is_usable_executable(), resolve_ffmpeg_executable(), test_has_ffmpeg_runtime_is_false_when_configured_path_is_invalid_and_path_lookup_fails(), test_resolve_ffmpeg_executable_falls_back_to_path_when_configured_path_is_invalid(), test_resolve_ffmpeg_executable_uses_valid_configured_path()
 
 ### Community 75 - "ARCHITECTURE.md"
-Cohesion: 0.08
-Nodes (24): Dependency Rules, Architecture Diagrams, Diagram set, Editing guidance, How to keep them updated, Recommended reading order, Why these diagrams exist, Execution (+16 more)
+Cohesion: 0.11
+Nodes (14): Architecture Diagrams, Diagram set, Editing guidance, How to keep them updated, Recommended reading order, Why these diagrams exist, Bot Runtime, Notes (+6 more)
 
 ### Community 76 - "quality_gates.py"
-Cohesion: 0.12
-Nodes (27): _build_parser(), _class_matches_path(), _coverage_line_totals(), CoverageDomainGate, CoverageGateConfig, CoverageGateResult, evaluate_coverage_gates(), _evaluate_domain_gate() (+19 more)
+Cohesion: 0.15
+Nodes (23): _build_parser(), _class_matches_path(), _coverage_line_totals(), CoverageDomainGate, CoverageGateConfig, CoverageGateResult, evaluate_coverage_gates(), _evaluate_domain_gate() (+15 more)
 
 ### Community 77 - "Disaster Recovery Drills"
 Cohesion: 0.11
 Nodes (19): Disaster Recovery Drills, Drill Cadence, Environment Rollback, Image-Based Rollback, Non-Destructive Drill, Postgres Restore Drill, Preconditions, Preconditions (+11 more)
 
-### Community 78 - "RemoveStreamer"
-Cohesion: 0.16
-Nodes (13): 2. Persistence, 3. Twitch provider, 4. Discord announcer and commands (presentation), 6. Documentation, 7. Integration checks and reviews, Tasks, RemoveStreamer, RemoveStreamerStatus (+5 more)
-
 ### Community 79 - "test_bot_desktop_http_contract.py"
 Cohesion: 0.14
 Nodes (17): BotVoiceContextResponseDTO, _desktop_transport(), _FakeResponse, _route(), _speak_request(), test_desktop_handles_non_json_error_body(), test_desktop_parses_bot_health_payload(), test_desktop_parses_bot_voice_context_success_payload() (+9 more)
-
-### Community 80 - "os"
-Cohesion: 0.23
-Nodes (4): load_env_file(), main(), test_discord_request(), get_default_bot_speak_token()
 
 ### Community 81 - "test_stream_notifications.py"
 Cohesion: 0.23
 Nodes (28): StatusBatch, live(), poller(), subscribe(), test_deleted_announcement_channel_does_not_block_other_guilds(), test_deletion_targets_the_channel_where_it_was_posted(), test_failed_batch_changes_nothing_and_counts_no_miss(), test_failed_platform_does_not_affect_other_platforms() (+20 more)
 
-### Community 82 - "generate_architecture_diagrams.py"
-Cohesion: 0.24
-Nodes (6): DiagramTarget, main(), _pyreverse_args(), _run_pyreverse(), _wrap_mermaid(), _write_index()
+### Community 82 - "HTTPServer"
+Cohesion: 0.15
+Nodes (11): HTTPServer, test_http_server_applies_cors_headers_for_allowed_origin(), test_http_server_configures_max_request_body_size(), test_http_server_does_not_apply_cors_headers_for_unlisted_origin(), test_http_server_exposes_health_version_and_about_routes(), test_http_server_rejects_speak_preflight_for_unlisted_origin(), test_http_server_returns_503_when_readiness_provider_is_missing(), test_http_server_returns_503_when_readiness_provider_reports_not_ready() (+3 more)
 
-### Community 83 - "VoiceContextResult"
-Cohesion: 0.26
-Nodes (3): VoiceContextResult, HTTPVoiceContextPresenter, TestHTTPVoiceContextPresenter
+### Community 83 - "HTTPSpeakPresenter"
+Cohesion: 0.15
+Nodes (5): VoiceContextResult, HTTPSpeakPresenter, HTTPVoiceContextPresenter, TestHTTPSpeakPresenter, TestHTTPVoiceContextPresenter
 
 ### Community 84 - "Environment Setup"
 Cohesion: 0.11
 Nodes (18): 1. Create `.venv`, 2. Activate `.venv`, 3. Install Dependencies, 4. Install FFmpeg On Windows For Discord Voice, 5.1. Local Bot Storage, 5.2. Optional Redis Queue For The Bot, 5.3. Full Local Production Stack, 5. Validate The Environment (+10 more)
+
+### Community 86 - "VoiceRuntimeStatus"
+Cohesion: 0.10
+Nodes (3): VoiceRuntimeAvailability, VoiceRuntimeStatus, DependencyVoiceRuntimeAvailability
 
 ### Community 87 - "generated/README.md"
 Cohesion: 0.12
@@ -542,13 +572,13 @@ Nodes (10): Generated Architecture Diagrams, When to use generated diagrams, Gen
 Cohesion: 0.12
 Nodes (17): Build Scripts, CI/CD Integration, Contributing, Dependency Errors, Included Capabilities, Linux Permissions, Manual Checks, OCI Deployment (+9 more)
 
-### Community 90 - ".build"
-Cohesion: 0.15
-Nodes (3): DesktopTTSProcessorStatusPort, HotkeyManagerStatusPort, NotificationServiceStatusPort
+### Community 90 - "DesktopTTSFlowService"
+Cohesion: 0.17
+Nodes (5): DesktopTTSFlowService, FakeEngine, test_desktop_tts_flow_service_ignores_blank_text(), test_desktop_tts_flow_service_reports_unavailable_when_no_engine_is_available(), test_desktop_tts_flow_service_truncates_text_before_speaking()
 
-### Community 91 - "test_config_dialogs.py"
-Cohesion: 0.07
-Nodes (18): build_fake_tk_module(), build_fake_ttk_module(), DummyRoot, DummyVar, DummyWidget, prevent_real_messageboxes(), test_console_config_keeps_existing_values_when_inputs_are_blank(), test_gui_config_create_tabs_populates_variables() (+10 more)
+### Community 91 - "DummyRoot"
+Cohesion: 0.10
+Nodes (7): build_fake_tk_module(), build_fake_ttk_module(), DummyRoot, prevent_real_messageboxes(), test_gui_config_create_tabs_populates_variables(), test_gui_config_show_config_creates_window_and_returns_result(), test_initial_setup_gui_create_widgets_populates_variables()
 
 ### Community 92 - "Environment Configuration"
 Cohesion: 0.13
@@ -562,9 +592,13 @@ Nodes (25): Desktop App in `.venv`, Environment, Future Categories, Good Practic
 Cohesion: 0.12
 Nodes (15): 1. Inspect the current state, 2. Choose the upgrade style, 3. Upgrade in the environment first, 4. Update the requirement files deliberately, 5. Validate the migration, Best Practices, Dependency Maintenance, Goals (+7 more)
 
-### Community 96 - "tts_runtime.py"
-Cohesion: 0.04
-Nodes (21): Desktop hotkey to speech, DesktopTTSStatusDTO, SpeakTextExecutionUseCase, TTSExecutionResult, prepare_tts_text(), DesktopAppHotkeyHandler, DesktopAppTTSResultPresenter, DesktopTTSExecutionService (+13 more)
+### Community 95 - "normalize_fish_audio_reference_id"
+Cohesion: 0.15
+Nodes (4): DiscordSpeakPreparationResult, normalize_fish_audio_reference_id(), _VoiceSelection, TestFishAudioReferenceIdShape
+
+### Community 96 - "DesktopTTSStatusDTO"
+Cohesion: 0.05
+Nodes (14): Desktop hotkey to speech, Shared flow examples, DesktopTTSStatusUseCase, DesktopTTSStatusDTO, SpeakTextExecutionUseCase, DesktopTTSExecutionService, KeyboardCleanupPort, _DesktopAppTTSStatusGateway (+6 more)
 
 ### Community 98 - "test_architecture_boundaries.py"
 Cohesion: 0.24
@@ -574,9 +608,9 @@ Nodes (9): _find_forbidden_imports(), _iter_python_files(), _matches_forbidden_p
 Cohesion: 0.13
 Nodes (14): Anti-patterns to avoid, Authority, Boundaries, Collaboration, Context rules, Data quality checklist, Expected output, Experiment protocol (+6 more)
 
-### Community 100 - "Desktop App"
-Cohesion: 0.50
-Nodes (4): Config, Desktop App, Runtime, TTS And Hotkeys
+### Community 100 - "entities.py"
+Cohesion: 0.09
+Nodes (14): AudioQueueStatusDTO, AudioQueueItemStatus, _build_status_dto(), _item_from_payload(), _request_from_payload(), _build_item(), redis_queue(), _require_redis_integration() (+6 more)
 
 ### Community 101 - "Release Checklist"
 Cohesion: 0.13
@@ -596,59 +630,71 @@ Nodes (15): Architecture, Author, Contents, Distributed TTS System, Documentatio
 
 ### Community 107 - "DiscordStreamAnnouncer"
 Cohesion: 0.08
-Nodes (15): D1. Detect by polling Twitch Helix with an app access token, D2. Contracts are application-layer Protocols, D3. Platform inference lives in application, URL parsing per provider, D4. Data model keyed by `(guild_id, platform, channel_id)`, D5. One check = `PollStreamsOnce`, a pure decision over fetched state, D8. Settings, Decisions, AnnounceFailure (+7 more)
+Nodes (16): D1. Detect by polling Twitch Helix with an app access token, D2. Contracts are application-layer Protocols, D3. Platform inference lives in application, URL parsing per provider, D4. Data model keyed by `(guild_id, platform, channel_id)`, D5. One check = `PollStreamsOnce`, a pure decision over fetched state, D6. Poller runtime in `bot_runtime/`, D8. Settings, Decisions (+8 more)
 
-### Community 108 - "asyncio"
-Cohesion: 0.05
-Nodes (22): PollSummary, PollPort, StreamPoller, JSONInterfaceLanguagePreferenceRepository, PostgreSQLInterfaceLanguagePreferenceRepository, CountingPoll, test_a_stopped_poller_can_start_again(), test_an_exception_in_a_check_does_not_end_the_loop() (+14 more)
+### Community 108 - "JSONInterfaceLanguagePreferenceRepository"
+Cohesion: 0.07
+Nodes (9): JSONInterfaceLanguagePreferenceRepository, PostgreSQLInterfaceLanguagePreferenceRepository, FailingConnection, FakeConnection, FakeCursor, test_json_interface_language_preferences_save_load_and_delete(), test_postgres_guild_language_read_exception_does_not_cache_missing_locale(), test_postgres_interface_language_preferences_save_load_and_delete() (+1 more)
+
+### Community 109 - "ConfigureInterfaceLanguageUseCase"
+Cohesion: 0.11
+Nodes (4): ConfigureInterfaceLanguageUseCase, InterfaceLanguagePreferenceResult, FakeInterfaceLanguagePreferenceRepository, record_defer()
 
 ### Community 110 - "Elite Upgrade Implementation Plan"
 Cohesion: 0.14
 Nodes (13): Chosen Upgrade Stack, Commit And Validation Rule, Current Baseline, Elite Upgrade Implementation Plan, Implementation Status, Non-Goals For The First Pass, Phase 1: Supply Chain Security, Phase 2: Release Engineering (+5 more)
 
-### Community 111 - "_FakeCounter"
-Cohesion: 0.20
-Nodes (4): _FakeCounter, _FakeHistogram, _FakeMeter, test_runtime_records_tts_submission_and_latency_metrics()
+### Community 111 - "Project Architecture - Windows Desktop App And Discord Bot"
+Cohesion: 0.14
+Nodes (14): Config, Dependency Rules, Desktop App, Desktop App, Entry Points, Execution, Main Structure, Diagrams (+6 more)
 
-### Community 112 - "SpeakTextResult"
-Cohesion: 0.12
-Nodes (11): SpeakTextResult, RateLimitResult, DiscordSpeakPresenter, HTTPSpeakPresenter, test_rate_limit_retry_without_retry_after_keeps_contract_message(), start_processing_for_item(), start_processing_for_item(), start_processing_for_item() (+3 more)
+### Community 112 - "RateLimitResult"
+Cohesion: 0.14
+Nodes (7): RateLimitResult, DiscordSpeakPresenter, test_rate_limit_retry_without_retry_after_keeps_contract_message(), TestDiscordSpeakPresenter, TestRateLimitPrecedesOverrideValidation, check(), check()
 
 ### Community 113 - "Handoff: stream notifications (add-stream-notifications)"
 Cohesion: 0.50
 Nodes (3): Handoff: stream notifications (add-stream-notifications), Open, State
 
 ### Community 114 - "DiscordStreamsCommandHandler"
-Cohesion: 0.12
-Nodes (7): DiscordStreamsCommandHandler, action(), action(), action(), StreamChoice, StreamCommandUseCases, escape_user_text()
+Cohesion: 0.24
+Nodes (5): DiscordStreamsCommandHandler, action(), action(), action(), escape_user_text()
 
 ### Community 115 - "deploy-gcp.sh"
-Cohesion: 0.49
-Nodes (9): check_instance(), fail(), log(), main(), remote(), require(), deploy-gcp.sh script, usage() (+1 more)
+Cohesion: 0.47
+Nodes (10): check_instance(), check_ssh_key(), fail(), log(), main(), remote(), require(), deploy-gcp.sh script (+2 more)
 
-### Community 116 - "manual_integration_check.py"
-Cohesion: 0.21
-Nodes (5): main(), test_basic_functionality(), test_dependencies(), test_discord_integration(), test_file_structure()
+### Community 116 - "DiscordCommands"
+Cohesion: 0.16
+Nodes (3): DiscordCommands, join(), server_language()
 
 ### Community 117 - "Deployment Guide"
 Cohesion: 0.15
 Nodes (13): Deployment Guide, I need backup and restore for the database, I need production runbooks or release operations, I need staging or rollback guidance, I only need environment variables, I want a lightweight always-on cloud deploy, I want Docker plus Postgres, I want only local Postgres (+5 more)
 
-### Community 119 - "TTSConfig"
-Cohesion: 0.04
-Nodes (10): TTSConfig, GuildConfigRepository, JSONConfigStorage, TestTTSConfig, test_guild_config_repository_get_config_loads_persisted_value_on_cache_miss(), test_guild_config_repository_prefers_user_scope_over_guild_scope(), test_update_config_async_can_persist_user_scoped_voice(), test_update_config_async_preserves_persisted_fields_after_cache_miss() (+2 more)
+### Community 118 - "fetch_observability_payload"
+Cohesion: 0.33
+Nodes (4): fetch_observability_payload(), _validate_http_url(), test_fetch_observability_payload_reads_live_endpoint(), test_fetch_observability_payload_rejects_non_http_urls()
 
-### Community 120 - "Runtime Flows"
-Cohesion: 0.17
-Nodes (11): Design note, Desktop App flow, Discord bot flow, Entry path, Entry path, Main responsibilities, Main responsibilities, Reading order for new contributors (+3 more)
+### Community 119 - "TTSConfig"
+Cohesion: 0.05
+Nodes (16): main(), migrate(), TTSConfig, GuildConfigRepository, IConfigStorage, JSONConfigStorage, PostgreSQLConfigStorage, test_guild_config_repository_get_config_loads_persisted_value_on_cache_miss() (+8 more)
+
+### Community 120 - "use_cases.py"
+Cohesion: 0.07
+Nodes (10): Bot stream notifications (bot runtime only), ConfigureStreamsChannel, ListStreamers, _ProviderFailure, TwitchStreamStatusProvider, StreamCommandUseCases, test_configure_channel_stores_it(), test_list_shows_channel_registrations_and_live_state() (+2 more)
 
 ### Community 121 - "_FakeProvider"
 Cohesion: 0.18
 Nodes (4): _FakeMeterProvider, _FakeProvider, _FakeTracerProvider, test_shutdown_flushes_meter_and_tracer_providers()
 
+### Community 122 - "add-fish-audio-engine/design.md"
+Cohesion: 0.14
+Nodes (12): Constraints, Context, Decisions, Fail closed at startup when the engine is selected without a key, Findings from implementation and review, Measured facts, Migration Plan, Open Questions (+4 more)
+
 ### Community 123 - "JSONStreamNotificationRepository"
-Cohesion: 0.12
-Nodes (7): JSONStreamNotificationRepository, change(), run(), apply(), change(), change(), change()
+Cohesion: 0.13
+Nodes (8): JSONStreamNotificationRepository, change(), apply(), change(), change(), change(), change(), test_json_round_trip()
 
 ### Community 124 - "_FakeSpan"
 Cohesion: 0.17
@@ -663,32 +709,36 @@ Cohesion: 0.15
 Nodes (13): 1. Prepare environment, 2.1. Local Postgres only, 2. Start the stack, 3. Check status, 3. Explore telemetry, 4. Stop the stack, `BOT_SPEAK_TOKEN must be set when DISCORD_BOT_HOST is not loopback`, Credential change note (+5 more)
 
 ### Community 128 - "application/stream_notifications.py"
-Cohesion: 0.13
-Nodes (16): AddStreamer, AddStreamerStatus, parse_streamer_input(), _parse_url(), ParsedStreamerInput, ParseStatus, test_add_by_name_and_by_url_register_the_same_streamer(), test_add_garbage_is_invalid() (+8 more)
+Cohesion: 0.14
+Nodes (14): parse_streamer_input(), _parse_url(), ParsedStreamerInput, ParseStatus, RemoveStreamer, RemoveStreamerStatus, StreamSubscription, test_parse_streamer_input_accepts() (+6 more)
 
-### Community 129 - "Project Rules"
-Cohesion: 0.18
-Nodes (10): Architecture boundary (hard rule), Contracts, Documentation placement, Environment, Language and encoding, Project Rules, Transition code, Two runtimes (+2 more)
+### Community 129 - "Runtime Flows"
+Cohesion: 0.17
+Nodes (11): Design note, Desktop App flow, Discord bot flow, Entry path, Entry path, Main responsibilities, Main responsibilities, Reading order for new contributors (+3 more)
 
 ### Community 132 - "DesktopAppUIRuntimeCoordinator"
-Cohesion: 0.11
-Nodes (9): DesktopAppRuntimeStatusDTO, DesktopAppUIRuntimeCoordinator, NotificationInfoPort, test_ui_runtime_coordinator_drains_queued_actions(), test_ui_runtime_coordinator_handle_configure_focuses_existing_window(), test_ui_runtime_coordinator_queues_actions(), test_ui_runtime_coordinator_show_status_focuses_existing_window(), test_ui_runtime_coordinator_show_status_notifies_when_window_is_closed() (+1 more)
+Cohesion: 0.06
+Nodes (14): Desktop Runtime, Notes, DesktopAppRuntimeStatusDTO, DesktopAppStatusBuilder, DesktopTTSProcessorStatusPort, HotkeyManagerStatusPort, NotificationServiceStatusPort, DesktopAppUIRuntimeCoordinator (+6 more)
 
 ### Community 133 - "vm-deploy.sh"
 Cohesion: 0.36
 Nodes (10): compose(), detect_architecture(), fail(), log(), main(), read_env_value(), vm-deploy.sh script, usage() (+2 more)
 
-### Community 134 - ".create_default"
+### Community 134 - "test_tts_services.py"
 Cohesion: 0.03
-Nodes (31): DesktopApp, get_default_discord_bot_url(), HttpDiscordBotClient, test_desktop_client_posts_speak_request_to_bot_http_endpoint(), test_desktop_runtime_startup_and_minimum_flow_smoke(), test_desktop_app_handle_configure_pauses_hotkeys_while_gui_is_open(), test_desktop_app_handle_configure_rejects_invalid_config(), test_desktop_app_handle_configure_updates_services() (+23 more)
+Nodes (30): build_tts_engine_chain(), get_default_discord_bot_url(), HttpDiscordBotClient, DesktopAppTTSService, DiscordTTSService, FakeDiscordBotClient, FakeEngine, test_build_tts_engine_chain_prefers_local_engine_when_configured() (+22 more)
+
+### Community 137 - "PostgreSQLStreamNotificationRepository"
+Cohesion: 0.14
+Nodes (3): _optional_int(), PostgreSQLStreamNotificationRepository, test_pg_requires_driver_when_no_factory()
 
 ### Community 139 - ".claude/agents/nova.md"
 Cohesion: 0.20
 Nodes (9): Analysis protocol, Authority, Boundaries, Collaboration, Context rules, Expected output, Mission, Responsibilities (+1 more)
 
-### Community 140 - "StreamSubscription"
-Cohesion: 0.11
-Nodes (5): StreamSubscription, _group(), change(), _optional_int(), test_pg_remove_returns_deleted_row()
+### Community 140 - "._read_state"
+Cohesion: 0.23
+Nodes (3): _group(), load(), run()
 
 ### Community 141 - "Backup And Restore Database"
 Cohesion: 0.20
@@ -718,17 +768,13 @@ Nodes (9): Architecture Impact, Change Type, Documentation Impact, Notes, Relate
 Cohesion: 0.20
 Nodes (9): Analysis protocol, Authority, Boundaries, Collaboration, Context rules, Expected output, Mission, Responsibilities (+1 more)
 
-### Community 148 - "TestRateLimitPrecedesOverrideValidation"
-Cohesion: 0.32
-Nodes (3): TestRateLimitPrecedesOverrideValidation, check(), check()
+### Community 148 - "DiscordCommandTranslator"
+Cohesion: 0.20
+Nodes (4): D7. Presentation, command_text(), DiscordCommandTranslator, test_streams_commands_are_translated_to_portuguese()
 
 ### Community 149 - "Container"
-Cohesion: 0.11
-Nodes (15): Container, _build_config(), test_container_builds_fish_audio_settings_from_config(), test_container_builds_no_fish_audio_settings_without_a_key(), test_container_requires_redis_dependency_for_redis_backend(), test_container_uses_inmemory_audio_queue_by_default(), test_container_uses_json_storage_when_configured(), test_container_uses_postgres_storage_when_configured() (+7 more)
-
-### Community 150 - "add-fish-audio-engine/proposal.md"
-Cohesion: 0.29
-Nodes (6): Capabilities, Impact, Modified Capabilities, New Capabilities, What Changes, Why
+Cohesion: 0.06
+Nodes (20): Container, on_connect(), on_disconnect(), on_resumed(), _build_config(), test_container_builds_fish_audio_settings_from_config(), test_container_builds_no_fish_audio_settings_without_a_key(), test_container_requires_redis_dependency_for_redis_backend() (+12 more)
 
 ### Community 151 - "Explicit Contracts Guide"
 Cohesion: 0.22
@@ -750,13 +796,13 @@ Nodes (8): Compile For Windows, Desktop App Clean Architecture, Distribution, Ex
 Cohesion: 0.22
 Nodes (9): Abuse Cases, Actors, Assets, Logging Rules, Open Follow-Ups, Runtime Controls, Runtime Threat Model, Scope (+1 more)
 
-### Community 156 - "._register_events"
-Cohesion: 0.38
-Nodes (3): on_connect(), on_disconnect(), on_resumed()
+### Community 156 - "explore.md"
+Cohesion: 0.18
+Nodes (10): Check for context, Ending Discovery, Guardrails, OpenSpec Awareness, Planning a Change, The Stance, What You Don't Have To Do, What You Might Do (+2 more)
 
-### Community 157 - "helix.py"
-Cohesion: 0.10
-Nodes (6): 1. Contracts and decision logic (application), ChannelLookup, ChannelRef, _ProviderFailure, TwitchStreamStatusProvider, FakeProvider
+### Community 157 - "AddStreamer"
+Cohesion: 0.14
+Nodes (14): 1. Contracts and decision logic (application), AddStreamer, AddStreamerStatus, ChannelLookup, ChannelRef, FakeProvider, test_add_by_name_and_by_url_register_the_same_streamer(), test_add_garbage_is_invalid() (+6 more)
 
 ### Community 158 - "0007. Adopt Argo CD For Kubernetes GitOps Deployments"
 Cohesion: 0.33
@@ -770,17 +816,9 @@ Nodes (7): Bot/Desktop HTTP Contract, Endpoints, `GET /health`, `GET /voice-cont
 Cohesion: 0.25
 Nodes (8): Conventions, Documentation, Getting Started, Governance, Maintenance, Navigation, Operate And Deploy, Understand The System
 
-### Community 161 - "BotQueueWorker"
-Cohesion: 0.05
-Nodes (13): BotQueueWorker, _default_lock_renew_interval_seconds(), _null_span_context, QueueOrchestratorPort, _FakeSpan, _FakeSpanContext, TestBotQueueWorker, start_consumer_span() (+5 more)
-
 ### Community 162 - "Handoff: one-command production deploy"
 Cohesion: 0.22
 Nodes (8): Documentation pass (Spencer), Goal, Handoff: one-command production deploy, Non-goals, Risk and routing, Scope, Validation, Verified facts (2026-11-28, v1.4.0 deploy)
-
-### Community 163 - "get_config_directory"
-Cohesion: 0.22
-Nodes (3): get_config_directory(), test_get_config_directory_windows(), test_get_config_directory_windows_reuses_legacy_directory()
 
 ### Community 164 - "Kubernetes Manifests"
 Cohesion: 0.29
@@ -797,6 +835,14 @@ Nodes (6): Accepted Vulnerability Exceptions, Artifact Verification, Automated G
 ### Community 167 - "GitHub Copilot Instructions"
 Cohesion: 0.29
 Nodes (6): Documentation placement, GitHub Copilot Instructions, Non-negotiable rules, Read first, Repository map, Validation
+
+### Community 168 - "Project Rules"
+Cohesion: 0.18
+Nodes (10): Architecture boundary (hard rule), Contracts, Documentation placement, Environment, Language and encoding, Project Rules, Transition code, Two runtimes (+2 more)
+
+### Community 169 - "normalize_discord_locale"
+Cohesion: 0.18
+Nodes (3): _process(), command_translation(), normalize_discord_locale()
 
 ### Community 170 - "test_queue_worker_redis_integration.py"
 Cohesion: 0.18
@@ -822,9 +868,9 @@ Nodes (5): Establish the project, Implementation and diagnosis, Python, Team bou
 Cohesion: 0.12
 Nodes (5): FakeConnection, FakeCursor, pg(), pg_state(), repo()
 
-### Community 177 - "SendDesktopBotTestMessageUseCase"
-Cohesion: 0.36
-Nodes (4): SendDesktopBotTestMessageUseCase, test_send_desktop_bot_test_message_delegates_to_gateway(), test_send_desktop_bot_test_message_requires_member_id(), test_send_desktop_bot_test_message_returns_last_error_message()
+### Community 177 - "Fish Audio TTS Engine"
+Cohesion: 0.25
+Nodes (7): Configuration, Credential status, Failure modes, Fish Audio TTS Engine, How billing actually behaves, Privacy, What this engine does not do
 
 ### Community 178 - "ADDED Requirements"
 Cohesion: 0.14
@@ -834,9 +880,13 @@ Nodes (13): ADDED Requirements, Purpose, Requirement: Deletion targets the chann
 Cohesion: 0.17
 Nodes (11): Check for context, Ending Discovery, Guardrails, Handling Different Entry Points, OpenSpec Awareness, Planning a Change, The Stance, What You Don't Have To Do (+3 more)
 
-### Community 182 - "explore.md"
-Cohesion: 0.18
-Nodes (10): Check for context, Ending Discovery, Guardrails, OpenSpec Awareness, Planning a Change, The Stance, What You Don't Have To Do, What You Might Do (+2 more)
+### Community 181 - "_FakeCounter"
+Cohesion: 0.20
+Nodes (4): _FakeCounter, _FakeHistogram, _FakeMeter, test_runtime_records_tts_submission_and_latency_metrics()
+
+### Community 183 - "JoinVoiceChannelUseCase"
+Cohesion: 0.09
+Nodes (3): JoinVoiceChannelUseCase, LeaveVoiceChannelUseCase, TestVoiceChannelUseCases
 
 ### Community 184 - "Chaos Testing"
 Cohesion: 0.40
@@ -851,8 +901,8 @@ Cohesion: 0.40
 Nodes (5): Infrastructure, Layout, Local Commands, OCI Environment, Provider Adoption Rule
 
 ### Community 187 - "vm-bootstrap-env.sh"
-Cohesion: 0.70
-Nodes (4): fail(), log(), vm-bootstrap-env.sh script, usage()
+Cohesion: 0.56
+Nodes (8): fail(), log(), put(), remote(), require_iap_ssh_key(), vm-bootstrap-env.sh script, usage(), validate_app_dir()
 
 ### Community 188 - "opsx-explore.prompt.md"
 Cohesion: 0.18
@@ -866,21 +916,29 @@ Nodes (3): Current Baseline, Load Testing, Local Run
 Cohesion: 0.50
 Nodes (3): Documentation Organization, Quick examples, Rules
 
+### Community 193 - "BotReadinessProbe"
+Cohesion: 0.10
+Nodes (11): BotReadinessProbe, ConfigStorageHealthPort, DatabaseConnectionPort, DatabaseCursorPort, RedisHealthPort, _config(), _dependency(), test_readiness_reports_not_ready_when_postgres_connect_method_is_missing() (+3 more)
+
 ### Community 194 - "ADR 0009: Reach The Production Host Through IAP And Deploy From The Maintainer's Machine"
 Cohesion: 0.29
 Nodes (7): ADR 0009: Reach The Production Host Through IAP And Deploy From The Maintainer's Machine, Alternatives considered, Consequences, Context, Decision, Revisit when, Status
 
 ### Community 195 - "add-fish-audio-engine/tasks.md"
 Cohesion: 0.10
-Nodes (18): Decisions, Fail closed at startup when the engine is selected without a key, Findings from implementation and review, Goals / Non-Goals, Migration Plan, Open Questions, `rate` maps to `prosody.speed`, Risks / Trade-offs (+10 more)
+Nodes (13): 10. Second review round applied, 11. Open, with owners, 12. Third review round applied, 13. Production deploy (GCP e2-micro), 14. Still open, 1. Configuration and credentials, 5. Tests, 6. Deployment and documentation (+5 more)
 
 ### Community 196 - "release.sh"
 Cohesion: 0.57
-Nodes (6): fail(), log(), main(), preflight(), release.sh script, usage()
+Nodes (7): check_ci_green(), fail(), log(), main(), preflight(), release.sh script, usage()
 
 ### Community 197 - "ADR 0002: Use Postgres For Production Bot Configuration"
 Cohesion: 0.33
 Nodes (5): ADR 0002: Use Postgres For Production Bot Configuration, Consequences, Context, Decision, Status
+
+### Community 204 - "Requirement: Deploy over IAP"
+Cohesion: 0.20
+Nodes (9): ADDED Requirements, Requirement: Deploy over IAP, Requirement: One-command release, Scenario: IAP connection failure, Scenario: Pre-flight fails, Scenario: Pre-flight passes, Scenario: Remote deploy failure, Scenario: Successful deploy (+1 more)
 
 ### Community 205 - "ADR 0003: Use Redis For Queue Coordination"
 Cohesion: 0.33
@@ -906,9 +964,21 @@ Nodes (5): ADR 0006: Use OpenTofu As The Infrastructure Baseline, Consequences, 
 Cohesion: 0.25
 Nodes (7): Capabilities, Impact, Modified Capabilities, New Capabilities, Non-goals, What Changes, Why
 
+### Community 226 - "NullSystemTrayIcon"
+Cohesion: 0.20
+Nodes (3): NullSystemTrayIcon, test_null_system_tray_icon_is_never_available(), test_system_tray_service_start_returns_false_when_unavailable()
+
 ### Community 232 - "Requirement: Streamers are registered by name or URL"
 Cohesion: 0.33
 Nodes (6): Requirement: Streamers are registered by name or URL, Scenario: Already registered, Scenario: Channel does not exist, Scenario: Register by name, Scenario: Register by URL, Scenario: Unsupported platform
+
+### Community 235 - "TODO"
+Cohesion: 0.29
+Nodes (6): Only if a real need appears, P1, P2 - Inconsistent rules and reliability, P3, P4 - Dead code, TODO
+
+### Community 236 - "one-command-deploy/tasks.md"
+Cohesion: 0.33
+Nodes (5): 1. Scripts, 2. Documentation, 3. Validation, 4. Bootstrap over IAP (added after Pipe's review), 5. Follow-ups from Gard's review
 
 ### Community 238 - "Requirement: Announcement channel is configured per server"
 Cohesion: 0.40
@@ -918,10 +988,6 @@ Nodes (5): Requirement: Announcement channel is configured per server, Scenario:
 Cohesion: 0.40
 Nodes (5): Requirement: Unregistering removes the active announcement, Scenario: Remove a channel that no longer exists on the platform, Scenario: Remove a renamed streamer, Scenario: Remove a streamer who is live, Scenario: Remove an unknown streamer
 
-### Community 240 - "settings.py"
-Cohesion: 0.20
-Nodes (3): _clear_stale_dotenv_values(), _load_environment_snapshot(), _read_dotenv_values()
-
 ### Community 242 - "Requirement: Going live posts one announcement"
 Cohesion: 0.50
 Nodes (4): Requirement: Going live posts one announcement, Scenario: Server language is Portuguese, Scenario: Still live on later checks, Scenario: Streamer goes live
@@ -930,7 +996,11 @@ Nodes (4): Requirement: Going live posts one announcement, Scenario: Server lang
 Cohesion: 0.50
 Nodes (4): Requirement: Management commands require Manage Server, Scenario: Any member lists streamers, Scenario: Command used outside a server, Scenario: Member without permission tries to register
 
-### Community 245 - "test_discord_presenters.py"
+### Community 244 - "language"
+Cohesion: 0.25
+Nodes (8): Anyone in a guild can choose the voice, Selecting a voice, The voice may not be yours, Requirement: User-supplied voice identity, Scenario: A one-off voice for a single utterance, Scenario: User configures an arbitrary voice model, Scenario: Voice autocomplete excludes Fish Audio, language()
+
+### Community 245 - "discord_presenters.py"
 Cohesion: 0.16
 Nodes (7): JoinVoiceChannelResult, LeaveVoiceChannelResult, ResultBase, DiscordJoinPresenter, DiscordLeavePresenter, TestDiscordJoinPresenter, TestDiscordLeavePresenter
 
@@ -954,25 +1024,65 @@ Nodes (3): Requirement: Going offline deletes the announcement, Scenario: Short 
 Cohesion: 0.67
 Nodes (3): Requirement: Registrations are scoped per server and capped, Scenario: Limit reached, Scenario: Same streamer in two servers
 
+### Community 252 - "Proposal"
+Cohesion: 0.25
+Nodes (7): Capabilities, Impact, Modified Capabilities, New Capabilities, Proposal, What Changes, Why
+
+### Community 256 - "Requirement: Error classification"
+Cohesion: 0.29
+Nodes (7): Requirement: Error classification, Scenario: Free model withdrawn or quota exhausted, Scenario: Invalid or revoked credential, Scenario: Network failure or timeout, Scenario: Request rejected as invalid, Scenario: Voice model unavailable, as actually observed, Scenario: Voice model unavailable, as documented
+
+### Community 265 - "one-command-deploy/proposal.md"
+Cohesion: 0.50
+Nodes (3): Impact, What Changes, Why
+
+### Community 268 - "Requirement: Configuration parameter mapping"
+Cohesion: 0.40
+Nodes (5): Requirement: Configuration parameter mapping, Scenario: Audio returned in a playable format, Scenario: Default rate maps to neutral speed, Scenario: High rate stays within the accepted maximum, Scenario: Low rate clamped to the accepted minimum
+
+### Community 269 - "Requirement: Credential and model configuration"
+Cohesion: 0.40
+Nodes (5): Requirement: Credential and model configuration, Scenario: Credential never disclosed, Scenario: Engine selected without a configured key, Scenario: Key absent but engine unused, Scenario: Model header always present
+
+### Community 270 - "Design"
+Cohesion: 0.40
+Nodes (4): Design, Goals / Non-Goals, Migration Plan, Risks / Trade-offs
+
+### Community 271 - "Changelog"
+Cohesion: 0.50
+Nodes (3): Changed, Changelog, Unreleased
+
+### Community 272 - "Requirement: Configuration override validation on the HTTP entrypoint"
+Cohesion: 0.50
+Nodes (4): Requirement: Configuration override validation on the HTTP entrypoint, Scenario: Malformed Fish Audio voice in an override, Scenario: Unknown engine in an override, Scenario: Valid Fish Audio override accepted
+
+### Community 273 - "Requirement: Fish Audio engine selection"
+Cohesion: 0.50
+Nodes (4): Requirement: Fish Audio engine selection, Scenario: Engine selected through environment, Scenario: Operator selects the engine at runtime, Scenario: Unresolvable voice still rejected
+
+### Community 275 - "Requirement: Voice identifier shape validation"
+Cohesion: 0.67
+Nodes (3): Requirement: Voice identifier shape validation, Scenario: Malformed identifier rejected before any request, Scenario: Well-formed but nonexistent identifier accepted at config time
+
 ## Knowledge Gaps
-- **655 isolated node(s):** `tts-hotkey-windows`, `_FakeStatusCode`, `_FakeSpanKind`, `Mission`, `Governing principle` (+650 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2176 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **82 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **706 isolated node(s):** `tts-hotkey-windows`, `_FakeStatusCode`, `_FakeSpanKind`, `Mission`, `Governing principle` (+701 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2292 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **89 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `TTSConfig` connect `TTSConfig` to `logging`, `RedisAudioQueue`, `InMemoryAudioQueue`, `dto/__init__.py`, `.create_default`, `container.py`, `SpeakController`, `TestFishAudioEngine`, `AudioFile`, `Config`, `PostgreSQLConfigStorage`, `AudioQueueItem`, `test_http_controllers.py`, `bootstrap.py`, `add-fish-audio-engine/proposal.md`, `TTSRequest`, `TestPyttsx3EngineIntegration`, `DesktopAppConfig`, `EdgeTTSEngine`, `engines.py`, `ConfigurationRepository`, `InMemoryConfigRepository`, `DiscordSpeakRequestBuilder`, `add-fish-audio-engine/tasks.md`, `on_ready`, `settings.py`, `TestSpeakControllerOverrideEdgeCases`?**
-  _High betweenness centrality (0.120) - this node is a cross-community bridge._
-- **Are the 47 inferred relationships involving `TTSConfig` (e.g. with `Constraints` and `Goals / Non-Goals`) actually correct?**
-  _`TTSConfig` has 47 INFERRED edges - model-reasoned connections that need verification._
+- **Why does `TTSConfig` connect `TTSConfig` to `container.py`, `test_tts_queue_orchestrator_exits.py`, `TTSQueueOrchestrator`, `dto/__init__.py`, `tts_queue_orchestrator.py`, `test_tts_services.py`, `SpeakTextResult`, `.save_config_async`, `TestFishAudioEngine`, `Requirement: Configuration parameter mapping`, `Config`, `engines.py`, `AudioQueueItem`, `ConfigureTTSUseCase`, `http_controllers.py`, `FileAudioCleanup`, `test_tts_engines.py`, `DesktopAppConfig`, `desktop_app.py`, `speak_use_case.py`, `InMemoryConfigRepository`, `AudioFile`, `.create_default`, `DiscordSpeakRequestBuilder`, `add-fish-audio-engine/tasks.md`, `on_ready`, `normalize_fish_audio_reference_id`, `TestTTSConfig`, `entities.py`, `.get_config`, `add-fish-audio-engine/design.md`, `TestSpeakControllerOverrideEdgeCases`?**
+  _High betweenness centrality (0.128) - this node is a cross-community bridge._
+- **Are the 49 inferred relationships involving `TTSConfig` (e.g. with `Constraints` and `Goals / Non-Goals`) actually correct?**
+  _`TTSConfig` has 49 INFERRED edges - model-reasoned connections that need verification._
 - **What connects `tts-hotkey-windows`, `_FakeStatusCode`, `_FakeSpanKind` to the rest of the system?**
-  _655 weakly-connected nodes found - possible documentation gaps or missing edges._
+  _706 weakly-connected nodes found - possible documentation gaps or missing edges._
 - **Should `dependency_maintenance.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.09634551495016612 - nodes in this community are weakly interconnected._
-- **Why does `Container` connect `Container` to `RedisAudioQueue`, `InMemoryAudioQueue`, `DiscordCommands`, `container.py`, `PostgreSQLStreamNotificationRepository`, `SpeakController`, `AudioFile`, `Config`, `PostgreSQLConfigStorage`, `test_http_controllers.py`, `discord_commands.py`, `._register_events`, `bot.py`, `InMemoryRateLimiter`, `BotQueueWorker`, `BotReadinessProbe`, `TTSRequest`, `RuntimeTTSCatalog`, `FishAudioSettings`, `IVoiceChannel`, `on_ready`, `StreamNotificationRepository`, `ARCHITECTURE.md`, `InterfaceLanguagePreferenceRepository`, `OpenTelemetryRuntime`, `DiscordStreamAnnouncer`, `asyncio`, `DiscordStreamsCommandHandler`, `TTSConfig`, `JSONStreamNotificationRepository`?**
-  _High betweenness centrality (0.072) - this node is a cross-community bridge._
-- **Are the 18 inferred relationships involving `AudioQueueItem` (e.g. with `SpeakTextUseCase` and `BotRuntimeTelemetry`) actually correct?**
-  _`AudioQueueItem` has 18 INFERRED edges - model-reasoned connections that need verification._
-- **Should `test_tts_services.py` be split into smaller, more focused modules?**
-  _Cohesion score 0.039144835892803376 - nodes in this community are weakly interconnected._
+  _Cohesion score 0.09292929292929293 - nodes in this community are weakly interconnected._
+- **Why does `Container` connect `Container` to `container.py`, `RedisAudioQueue`, `TTSQueueOrchestrator`, `IAudioQueue`, `PostgreSQLStreamNotificationRepository`, `SpeakTextResult`, `Config`, `TTSRequest`, `VoiceContextController`, `http_controllers.py`, `BotQueueWorker`, `unittest_mock`, `RuntimeTTSCatalog`, `FileAudioCleanup`, `StreamPoller`, `test_tts_engines.py`, `BotReadinessProbe`, `on_ready`, `StreamNotificationRepository`, `ARCHITECTURE.md`, `DiscordVoiceChannelRepository`, `VoiceRuntimeStatus`, `InterfaceLanguagePreferenceRepository`, `OpenTelemetryRuntime`, `DiscordStreamAnnouncer`, `JSONInterfaceLanguagePreferenceRepository`, `DiscordCommands`, `TTSConfig`, `use_cases.py`, `JSONStreamNotificationRepository`?**
+  _High betweenness centrality (0.063) - this node is a cross-community bridge._
+- **Are the 19 inferred relationships involving `AudioQueueItem` (e.g. with `SpeakTextUseCase` and `BotRuntimeTelemetry`) actually correct?**
+  _`AudioQueueItem` has 19 INFERRED edges - model-reasoned connections that need verification._
+- **Should `container.py` be split into smaller, more focused modules?**
+  _Cohesion score 0.03212496315944592 - nodes in this community are weakly interconnected._
