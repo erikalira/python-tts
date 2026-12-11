@@ -462,9 +462,12 @@ class RedisAudioQueue(IAudioQueue):
                     await self._record_queue_metrics(guild_id)
                     return None
 
-                item = await self._load_item(guild_id, self._decode(item_id))
-                if not isinstance(item, _Discarded):
+                decoded_item_id = self._decode(item_id)
+                item = await self._load_item(guild_id, decoded_item_id)
+                if isinstance(item, AudioQueueItem):
                     break
+                if item is None:
+                    await self._drop_missing_item(guild_id, decoded_item_id)
 
             await self._refresh_positions(guild_id)
             if await self._redis.llen(self._queue_key(guild_id)) == 0:
@@ -478,9 +481,12 @@ class RedisAudioQueue(IAudioQueue):
             item_id = await self._redis.lindex(self._queue_key(guild_id), 0)
             if item_id is None:
                 return None
-            item = await self._load_item(guild_id, self._decode(item_id))
-            if not isinstance(item, _Discarded):
+            decoded_item_id = self._decode(item_id)
+            item = await self._load_item(guild_id, decoded_item_id)
+            if isinstance(item, AudioQueueItem):
                 return item
+            if item is None:
+                await self._drop_missing_item(guild_id, decoded_item_id)
 
     async def get_queue_status(self, guild_id: int | None) -> AudioQueueStatusDTO:
         item_ids = await self._redis.lrange(self._items_key(guild_id), 0, -1)
@@ -628,6 +634,12 @@ class RedisAudioQueue(IAudioQueue):
             await self._redis.lrem(self._items_key(guild_id), 0, item_id)
             await self._redis.delete(self._item_key(item_id))
             return _Discarded.ITEM
+
+    async def _drop_missing_item(self, guild_id: int | None, item_id: str) -> None:
+        """Remove a queued id whose content expired or was deleted, so it cannot hold the queue."""
+        logger.warning("[QUEUE] Dropping item %s from guild %s: no stored content", item_id, guild_id)
+        await self._redis.lrem(self._queue_key(guild_id), 0, item_id)
+        await self._redis.lrem(self._items_key(guild_id), 0, item_id)
 
     async def _refresh_positions(self, guild_id: int | None) -> None:
         queue_ids = await self._redis.lrange(self._queue_key(guild_id), 0, -1)

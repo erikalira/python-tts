@@ -9,6 +9,7 @@ from unittest.mock import MagicMock, Mock
 
 import pytest
 
+from src.bot_runtime.queue_worker import BotQueueWorker
 from src.core.entities import AudioQueueItem, AudioQueueItemStatus, TTSConfig, TTSRequest
 from src.infrastructure.audio_queue import RedisAudioQueue
 from src.infrastructure.opentelemetry_runtime import OpenTelemetryRuntime
@@ -486,6 +487,42 @@ class TestMalformedStoredItems:
         assert head is not None
         assert (head.item_id, head.position_in_queue) == ("new", 0)
         telemetry.record_queue_depth.assert_called_once_with(guild_id=1, depth=1)
+
+    @pytest.mark.parametrize("operation", ["dequeue", "peek_next"])
+    async def test_valid_request_behind_ones_without_stored_content_is_next(self, operation):
+        queue = RedisAudioQueue(FakeRedis(), key_prefix="test")
+        for item_id in ("gone-1", "gone-2"):
+            await _seed(queue, item_id, "deleted below")
+            await queue._redis.delete(queue._item_key(item_id))
+        await _seed(queue, "good", json.dumps(_stored_payload("good")))
+
+        item = await getattr(queue, operation)(1)
+
+        assert item is not None
+        assert item.item_id == "good"
+        await _assert_removed(queue, "gone-1")
+        await _assert_removed(queue, "gone-2")
+
+    async def test_worker_drains_past_a_request_whose_content_expired(self):
+        fake_redis = FakeRedis()
+        queue = RedisAudioQueue(fake_redis, key_prefix="test")
+        await _seed(queue, "gone", json.dumps(_stored_payload("gone")))
+        await _seed(queue, "good", json.dumps(_stored_payload("good")))
+        fake_redis._expirations[queue._item_key("gone")] = time.time() - 1
+        processed: list[str] = []
+
+        async def process(guild_id: int | None) -> Mock:
+            item = await queue.dequeue(guild_id)
+            assert item is not None
+            processed.append(item.item_id)
+            return Mock(code="ok")
+
+        worker = BotQueueWorker(audio_queue=queue, queue_orchestrator=Mock(start_processing_for_item=process))
+
+        await worker._drain_guild(1)
+
+        assert processed == ["good"]
+        assert await queue.list_guild_ids() == []
 
     async def test_metrics_skip_a_malformed_head(self):
         telemetry = Mock(spec=OpenTelemetryRuntime)
