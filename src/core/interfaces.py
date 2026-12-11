@@ -37,7 +37,12 @@ class IVoiceChannel(ABC):
 
     @abstractmethod
     async def connect(self) -> None:
-        """Connect to the voice channel."""
+        """Connect to the voice channel.
+
+        Raises:
+            VoicePermissionError: Discord refused the connection for lack of permission.
+            VoiceConnectionError: The connection could not be established.
+        """
 
     @abstractmethod
     async def disconnect(self) -> None:
@@ -49,6 +54,11 @@ class IVoiceChannel(ABC):
 
         Args:
             audio: AudioFile to play
+
+        Raises:
+            VoicePermissionError: Discord refused to restore the connection for lack of permission.
+            VoiceConnectionError: The connection could not be restored or was lost during playback.
+            TimeoutError: Playback exceeded its limit.
         """
 
     @abstractmethod

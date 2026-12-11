@@ -22,7 +22,7 @@ The system SHALL report `voice_connection_failed` when a queued request fails be
 - **THEN** the result code is `voice_connection_failed`
 
 #### Scenario: Connection drops during playback
-- **WHEN** playback fails and the bot is no longer connected to voice
+- **WHEN** playback raises or the player reports an error, and the bot is no longer connected to voice
 - **THEN** the result code is `voice_connection_failed`
 
 ### Requirement: Voice permission refusals are reported as such
