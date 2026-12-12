@@ -480,7 +480,9 @@ class TestDiscordCommands:
     @pytest.mark.asyncio
     async def test_handle_speak_shutdown_fallback_ignores_non_http_send_errors(self, commands_instance):
         """Test /speak suppresses non-HTTP interaction update failures during shutdown."""
-        commands_instance._speak_handler._speak_use_case.execute = AsyncMock(side_effect=RuntimeShuttingDownError("closing"))
+        commands_instance._speak_handler._speak_use_case.execute = AsyncMock(
+            side_effect=RuntimeShuttingDownError("closing")
+        )
 
         interaction = Mock()
         interaction.user = Mock()

@@ -291,7 +291,7 @@ class IAudioQueue(ABC):
         """
         return True
 
-    async def aclose(self) -> None:
+    async def aclose(self) -> None:  # noqa: B027 - optional hook, no-op by default
         """Release backend connections. In-process backends hold none."""
 
 

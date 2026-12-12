@@ -24,9 +24,9 @@ from src.application.stream_notifications import (
     StreamSubscription,
 )
 from src.presentation.discord_commands import DiscordCommands
-from src.presentation.discord_streams_handler import DiscordStreamsCommandHandler, StreamCommandUseCases
 from src.presentation.discord_i18n import DiscordCommandTranslator, command_text, supported_message_locales
 from src.presentation.discord_stream_announcer import DiscordStreamAnnouncer
+from src.presentation.discord_streams_handler import DiscordStreamsCommandHandler, StreamCommandUseCases
 
 ILRA = ChannelRef("twitch", "111", "ilra")
 

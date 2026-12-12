@@ -38,7 +38,7 @@ class IConfigStorage(ABC):
         """Load configuration without blocking the event loop."""
         return await asyncio.to_thread(self.load_sync, guild_id, user_id=user_id)
 
-    async def ping(self) -> None:
+    async def ping(self) -> None:  # noqa: B027 - optional hook, no-op by default
         """Raise when the backend cannot be reached. Local backends have nothing to reach."""
 
     @abstractmethod
