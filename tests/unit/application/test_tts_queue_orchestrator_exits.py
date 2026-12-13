@@ -1,8 +1,8 @@
 """Characterization of every exit of queue item processing.
 
-Pins item state, result fields, both engine labels, span attributes and audio
-cleanup. The request carries no override, so the request label
-(``configured_default``) differs from the loaded engine (``gtts``).
+Pins item state, result fields, the engine label, span attributes and audio
+cleanup. Every record of an item names the engine that handles it: the loaded
+configuration, else the label resolved from the request.
 """
 
 import asyncio
@@ -11,13 +11,15 @@ from dataclasses import dataclass, field
 
 import pytest
 
-from src.application.dto import SpeakTextResult
+from src.application.dto import SpeakTextInputDTO, SpeakTextResult
 from src.application.telemetry import NoOpBotRuntimeTelemetry
 from src.application.tts_queue_orchestrator import TTSQueueOrchestrator
+from src.application.use_cases import SpeakTextUseCase
 from src.application.voice_channel_resolution import VoiceChannelResolutionService
 from src.core.entities import AudioQueueItem, TTSConfig, TTSRequest
 from src.core.exceptions import VoiceConnectionError, VoicePermissionError
 from src.infrastructure.audio_queue import InMemoryAudioQueue
+from src.infrastructure.runtime_observability import InMemoryBotRuntimeTelemetry
 from tests.conftest import (
     MockAudioCleanup,
     MockConfigRepository,
@@ -28,7 +30,6 @@ from tests.conftest import (
 
 GUILD_ID = 789012
 AUDIO_PATH = "/tmp/mock_audio.wav"
-REQUEST_LABEL = "configured_default"
 LOADED_ENGINE = "gtts"
 
 
@@ -145,6 +146,11 @@ class FailingConfigRepository(MockConfigRepository):
         raise ValueError("config store down")
 
 
+class UnreadableConfigRepository(FailingConfigRepository):
+    async def get_config_async(self, guild_id=None, user_id=None):
+        raise ValueError("config store down")
+
+
 @dataclass
 class Run:
     result: SpeakTextResult
@@ -208,7 +214,6 @@ class FailureExit:
     setup: dict = field(default_factory=dict)
     code: str = "unknown_error"
     detail: str = ""
-    otel_engine: str = REQUEST_LABEL
     timeout: bool = False
     cleaned: bool = False
     unexpected: bool = False
@@ -241,7 +246,6 @@ def failure_exits():
             setup={"engine": ScriptedEngine(hang=True)},
             code="generation_timeout",
             detail="Tempo limite excedido durante geracao do audio",
-            otel_engine=LOADED_ENGINE,
             timeout=True,
             child_spans=(GENERATE_FAILED,),
         ),
@@ -256,7 +260,6 @@ def failure_exits():
             setup={"channel": ScriptedChannel(hang_on_play=True)},
             code="playback_timeout",
             detail="Tempo limite excedido durante reproducao",
-            otel_engine=LOADED_ENGINE,
             timeout=True,
             cleaned=True,
             child_spans=(GENERATE_OK, PLAY_FAILED),
@@ -318,17 +321,18 @@ class TestProcessItemExits:
             queued=True,
             item_id=run.item.item_id,
             error_detail=expected.detail,
+            engine=LOADED_ENGINE,
         )
         assert run.item.status == "failed"
         assert run.item.error_message == expected.detail
         assert run.queue.persisted_statuses == ["processing", "failed"]
-        assert run.telemetry.results == [(run.item.item_id, False, expected.code, REQUEST_LABEL)]
-        assert run.otel.processed == [(guild_id, expected.otel_engine, expected.code, False, expected.timeout)]
+        assert run.telemetry.results == [(run.item.item_id, False, expected.code, LOADED_ENGINE)]
+        assert run.otel.processed == [(guild_id, LOADED_ENGINE, expected.code, False, expected.timeout)]
         assert run.otel.latencies == []
         assert run.processing_span.name == "tts_queue.process_item"
         assert run.processing_span.attributes == {
             "guild_id": str(guild_id) if guild_id is not None else "unknown",
-            "engine": REQUEST_LABEL,
+            "engine": LOADED_ENGINE,
             "result_code": expected.code,
             "timeout_flag": expected.timeout,
         }
@@ -342,26 +346,28 @@ class TestProcessItemExits:
         assert run.cleanup.cleaned_paths == ([AUDIO_PATH] if expected.cleaned else [])
 
     @pytest.mark.parametrize(
-        ("override", "request_label", "loaded_engine"),
+        ("override", "loaded_engine"),
         [
-            (None, REQUEST_LABEL, LOADED_ENGINE),
-            (TTSConfig(engine="edge-tts", language="en", voice_id="x", rate=180), "edge-tts", "edge-tts"),
+            (None, LOADED_ENGINE),
+            (TTSConfig(engine="edge-tts", language="en", voice_id="x", rate=180), "edge-tts"),
         ],
         ids=["configured", "override"],
     )
-    async def test_success_exit(self, override, request_label, loaded_engine):
+    async def test_success_exit(self, override, loaded_engine):
         run = await run_item(override=override)
 
-        assert run.result == SpeakTextResult(success=True, code="ok", queued=False, item_id=run.item.item_id)
+        assert run.result == SpeakTextResult(
+            success=True, code="ok", queued=False, item_id=run.item.item_id, engine=loaded_engine
+        )
         assert run.item.status == "completed"
         assert run.item.error_message is None
         assert run.queue.persisted_statuses == ["processing", "completed"]
-        assert run.telemetry.results == [(run.item.item_id, True, "ok", request_label)]
+        assert run.telemetry.results == [(run.item.item_id, True, "ok", loaded_engine)]
         assert run.otel.processed == [(GUILD_ID, loaded_engine, "ok", True, False)]
         assert run.otel.latencies == [(GUILD_ID, loaded_engine)]
         assert run.processing_span.attributes == {
             "guild_id": str(GUILD_ID),
-            "engine": request_label,
+            "engine": loaded_engine,
             "result_code": "ok",
             "timeout_flag": False,
         }
@@ -372,6 +378,35 @@ class TestProcessItemExits:
             ("tts_engine.play_audio", child_attributes),
         ]
         assert run.cleanup.cleaned_paths == [AUDIO_PATH]
+
+    @pytest.mark.parametrize(
+        ("setup", "override", "engine"),
+        [
+            ({"no_channel": True}, None, "pyttsx3"),
+            ({"engine": ScriptedEngine(error=ValueError("boom"))}, None, "pyttsx3"),
+            ({"no_channel": True}, TTSConfig(engine="edge-tts"), "edge-tts"),
+            ({"engine": ScriptedEngine(error=ValueError("boom"))}, TTSConfig(engine="edge-tts"), "edge-tts"),
+        ],
+        ids=["configured-before-load", "configured-after-load", "override-before-load", "override-after-load"],
+    )
+    async def test_failure_is_labelled_with_the_engine_that_handles_the_item(self, setup, override, engine):
+        config_repository = MockConfigRepository()
+        config_repository.set_config(GUILD_ID, TTSConfig(engine="pyttsx3"))
+
+        run = await run_item(override=override, config_repository=config_repository, **setup)
+
+        assert run.result.engine == engine
+        assert run.telemetry.results[0][3] == engine
+        assert run.otel.processed[0][1] == engine
+        assert run.processing_span.attributes["engine"] == engine
+
+    async def test_engine_label_is_unresolved_when_the_config_cannot_be_read(self):
+        run = await run_item(config_repository=UnreadableConfigRepository())
+
+        assert run.result.engine == "unresolved"
+        assert run.telemetry.results == [(run.item.item_id, False, "unknown_error", "unresolved")]
+        assert run.otel.processed == [(GUILD_ID, "unresolved", "unknown_error", False, False)]
+        assert run.processing_span.attributes["engine"] == "unresolved"
 
     async def test_timeout_while_persisting_completion_is_a_playback_timeout(self):
         run = await run_item(queue=RecordingQueue(fail_on_status="completed", error=TimeoutError()))
@@ -386,7 +421,7 @@ class TestProcessItemExits:
         assert run.result.code == "unknown_error"
         assert run.result.error_detail == "telemetry backend down"
         assert run.item.error_message == "telemetry backend down"
-        assert run.telemetry.results == [(run.item.item_id, False, "unknown_error", REQUEST_LABEL)]
+        assert run.telemetry.results == [(run.item.item_id, False, "unknown_error", LOADED_ENGINE)]
 
     async def test_error_while_persisting_an_unexpected_failure_propagates_after_cleanup(self):
         cleanup = MockAudioCleanup()
@@ -399,6 +434,37 @@ class TestProcessItemExits:
             )
 
         assert cleanup.cleaned_paths == [AUDIO_PATH]
+
+    async def test_queued_failure_counts_against_the_engine_recorded_at_submission(self):
+        telemetry = InMemoryBotRuntimeTelemetry()
+        config_repository = MockConfigRepository()
+        channel_repository = MockVoiceChannelRepository(ScriptedChannel())
+        resolution = VoiceChannelResolutionService(channel_repository)
+        queue = InMemoryAudioQueue()
+        orchestrator = TTSQueueOrchestrator(
+            tts_engine=ScriptedEngine(error=ValueError("provider broke")),
+            config_repository=config_repository,
+            audio_queue=queue,
+            voice_channel_resolution=resolution,
+            audio_cleanup=MockAudioCleanup(),
+            telemetry=telemetry,
+        )
+        use_case = SpeakTextUseCase(
+            channel_repository=channel_repository,
+            audio_queue=queue,
+            voice_channel_resolution=resolution,
+            queue_orchestrator=orchestrator,
+            config_repository=config_repository,
+            telemetry=telemetry,
+        )
+
+        await use_case.execute(SpeakTextInputDTO(text="hello", guild_id=GUILD_ID, member_id=345678))
+        await orchestrator.start_processing_for_item(GUILD_ID)
+
+        assert [
+            (bucket.key, bucket.total_requests, bucket.failed_requests)
+            for bucket in telemetry.snapshot().error_rate_by_engine
+        ] == [(LOADED_ENGINE, 1, 1)]
 
     async def test_cleanup_error_does_not_change_the_result(self):
         class FailingCleanup(MockAudioCleanup):

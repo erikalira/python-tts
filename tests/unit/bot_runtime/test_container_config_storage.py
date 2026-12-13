@@ -25,6 +25,12 @@ def _build_config(backend: str):
     return config
 
 
+def _container_for_queue_building() -> Container:
+    container = Container.__new__(Container)
+    container.otel_runtime = Mock()
+    return container
+
+
 def test_container_uses_json_storage_when_configured():
     container = Container.__new__(Container)
 
@@ -43,7 +49,7 @@ def test_container_uses_postgres_storage_when_configured():
 
 
 def test_container_uses_inmemory_audio_queue_by_default():
-    container = Container.__new__(Container)
+    container = _container_for_queue_building()
 
     queue = container._build_audio_queue(_build_config("json"))
 
@@ -51,7 +57,7 @@ def test_container_uses_inmemory_audio_queue_by_default():
 
 
 def test_container_uses_redis_audio_queue_when_configured(monkeypatch):
-    container = Container.__new__(Container)
+    container = _container_for_queue_building()
     config = _build_config("json")
     config.tts_queue_backend = "redis"
 
@@ -67,7 +73,7 @@ def test_container_uses_redis_audio_queue_when_configured(monkeypatch):
 
 
 def test_container_requires_redis_dependency_for_redis_backend(monkeypatch):
-    container = Container.__new__(Container)
+    container = _container_for_queue_building()
     config = _build_config("json")
     config.tts_queue_backend = "redis"
     monkeypatch.setattr("src.bot_runtime.container.Redis", None)
@@ -80,7 +86,7 @@ def test_container_requires_redis_dependency_for_redis_backend(monkeypatch):
 async def test_readiness_payload_reports_ready_for_inmemory_runtime():
     probe = BotReadinessProbe(
         config=_build_config("json"),
-        config_repository=Mock(),
+        config_storage=Mock(),
         discord_client=Mock(is_ready=Mock(return_value=True)),
         queue_worker=Mock(is_running=Mock(return_value=True)),
         audio_queue=Mock(),
@@ -101,13 +107,11 @@ async def test_readiness_payload_reports_ready_for_inmemory_runtime():
 async def test_readiness_payload_reports_redis_failure():
     config = _build_config("json")
     config.tts_queue_backend = "redis"
-    redis_client = Mock()
-    redis_client.ping = AsyncMock(return_value=False)
     audio_queue = Mock()
-    audio_queue._redis = redis_client
+    audio_queue.ping = AsyncMock(return_value=False)
     probe = BotReadinessProbe(
         config=config,
-        config_repository=Mock(),
+        config_storage=Mock(),
         discord_client=Mock(is_ready=Mock(return_value=True)),
         queue_worker=Mock(is_running=Mock(return_value=True)),
         audio_queue=audio_queue,

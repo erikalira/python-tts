@@ -1,8 +1,10 @@
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from src.bot_runtime.readiness import BotReadinessProbe
+from src.infrastructure.audio_queue import RedisAudioQueue
+from src.infrastructure.persistence.postgres_storage import PostgreSQLConfigStorage
 
 
 def _config(*, storage_backend: str = "json", queue_backend: str = "inmemory") -> Mock:
@@ -15,15 +17,14 @@ def _config(*, storage_backend: str = "json", queue_backend: str = "inmemory") -
 @pytest.mark.asyncio
 @pytest.mark.chaos
 async def test_readiness_reports_not_ready_when_postgres_is_unavailable():
-    storage = Mock()
-    storage._connect.side_effect = TimeoutError("postgres unavailable")
-    config_repository = Mock()
-    config_repository._storage = storage
+    def refuse_connection():
+        raise TimeoutError("postgres unavailable")
+
     probe = BotReadinessProbe(
         config=_config(storage_backend="postgres"),
         discord_client=Mock(is_ready=Mock(return_value=True)),
         queue_worker=Mock(is_running=Mock(return_value=True)),
-        config_repository=config_repository,
+        config_storage=PostgreSQLConfigStorage("postgresql://unused", connection_factory=refuse_connection),
         audio_queue=Mock(),
     )
 
@@ -37,38 +38,39 @@ async def test_readiness_reports_not_ready_when_postgres_is_unavailable():
 
 @pytest.mark.asyncio
 @pytest.mark.chaos
-async def test_readiness_reports_not_ready_when_postgres_connect_method_is_missing():
-    config_repository = Mock()
-    config_repository._storage = object()
+async def test_readiness_reports_postgres_ready_after_running_a_query():
+    connection = Mock()
+    connection.__enter__ = Mock(return_value=connection)
+    connection.__exit__ = Mock(return_value=False)
+    cursor = Mock()
+    cursor.__enter__ = Mock(return_value=cursor)
+    cursor.__exit__ = Mock(return_value=False)
+    connection.cursor.return_value = cursor
     probe = BotReadinessProbe(
         config=_config(storage_backend="postgres"),
         discord_client=Mock(is_ready=Mock(return_value=True)),
         queue_worker=Mock(is_running=Mock(return_value=True)),
-        config_repository=config_repository,
+        config_storage=PostgreSQLConfigStorage("postgresql://unused", connection_factory=lambda: connection),
         audio_queue=Mock(),
     )
 
     payload = await probe.payload()
 
-    assert payload["status"] == "not_ready"
-    postgres = _dependency(payload, "postgres")
-    assert postgres["status"] == "not_ready"
-    assert postgres["detail"] == "connect method unavailable"
+    assert _dependency(payload, "postgres")["status"] == "ready"
+    cursor.execute.assert_called_once_with("SELECT 1")
 
 
 @pytest.mark.asyncio
 @pytest.mark.chaos
 async def test_readiness_reports_not_ready_when_redis_ping_raises():
     redis_client = Mock()
-    redis_client.ping.side_effect = ConnectionError("redis unavailable")
-    audio_queue = Mock()
-    audio_queue._redis = redis_client
+    redis_client.ping = AsyncMock(side_effect=ConnectionError("redis unavailable"))
     probe = BotReadinessProbe(
         config=_config(queue_backend="redis"),
         discord_client=Mock(is_ready=Mock(return_value=True)),
         queue_worker=Mock(is_running=Mock(return_value=True)),
-        config_repository=Mock(),
-        audio_queue=audio_queue,
+        config_storage=Mock(),
+        audio_queue=RedisAudioQueue(redis_client),
     )
 
     payload = await probe.payload()
@@ -86,7 +88,7 @@ async def test_readiness_reports_not_ready_when_queue_worker_is_stopped():
         config=_config(),
         discord_client=Mock(is_ready=Mock(return_value=True)),
         queue_worker=Mock(is_running=Mock(return_value=False)),
-        config_repository=Mock(),
+        config_storage=Mock(),
         audio_queue=Mock(),
     )
 

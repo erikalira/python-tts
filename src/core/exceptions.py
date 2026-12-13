@@ -14,3 +14,7 @@ class VoiceConnectionError(VoiceChannelError):
 
 class VoicePermissionError(VoiceChannelError):
     """Discord explicitly refused a voice operation for lack of permission."""
+
+
+class RuntimeShuttingDownError(RuntimeError):
+    """The process is shutting down and can no longer start new work."""

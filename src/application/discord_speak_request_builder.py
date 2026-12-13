@@ -7,7 +7,7 @@ from typing import Literal, Protocol
 
 from src.application.dto import ConfigureTTSResult, SpeakTextInputDTO
 from src.application.tts_voice_catalog import TTSCatalog
-from src.core.entities import TTSConfig, normalize_fish_audio_reference_id
+from src.core.entities import TTSConfig, TTSEngineName, normalize_fish_audio_reference_id
 
 DISCORD_SPEAK_PREP_MISSING_GUILD_ID = "missing_guild_id"
 DISCORD_SPEAK_PREP_INVALID_VOICE = "invalid_voice"
@@ -39,7 +39,7 @@ class DiscordSpeakPreparationResult:
 class TTSConfigLookup(Protocol):
     """Minimal config lookup needed to build a speak request."""
 
-    def get_config(self, guild_id: int, user_id: int | None = None) -> ConfigureTTSResult | None:
+    async def get_config_async(self, guild_id: int, user_id: int | None = None) -> ConfigureTTSResult | None:
         """Return the effective TTS config for a guild/user."""
         ...
 
@@ -51,7 +51,7 @@ class DiscordSpeakRequestBuilder:
         self._config_use_case = config_use_case
         self._tts_catalog = tts_catalog
 
-    def build(
+    async def build(
         self,
         *,
         text: str,
@@ -77,7 +77,7 @@ class DiscordSpeakRequestBuilder:
                     error_message="invalid voice",
                 )
 
-            current_config = self._config_use_case.get_config(guild_id, user_id=member_id)
+            current_config = await self._config_use_case.get_config_async(guild_id, user_id=member_id)
             if current_config is None or not current_config.success or current_config.config is None:
                 return DiscordSpeakPreparationResult(
                     error_code=DISCORD_SPEAK_PREP_VOICE_CONFIG_UNAVAILABLE,
@@ -96,7 +96,7 @@ class DiscordSpeakRequestBuilder:
                 # and the voice model determines the language, so the stored
                 # language is preserved rather than guessed at.
                 config_override = TTSConfig(
-                    engine="fish-audio",
+                    engine=TTSEngineName.FISH_AUDIO.value,
                     language=current_config.config.language,
                     voice_id=supplied_reference_id,
                     rate=current_config.config.rate,

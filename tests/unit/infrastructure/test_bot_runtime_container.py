@@ -24,20 +24,21 @@ class TestContainer:
     async def test_sync_commands_once_only_calls_sync_on_first_attempt(self):
         container = Container.__new__(Container)
         container._commands_synced = False
-        container.command_tree = type("Tree", (), {})()
-        container.command_tree.sync = AsyncMock()
+        container.discord_commands = Mock()
+        container.command_tree = Mock(set_translator=AsyncMock(), sync=AsyncMock())
 
         await Container._sync_commands_once(container)
         await Container._sync_commands_once(container)
 
+        container.command_tree.set_translator.assert_awaited_once()
         container.command_tree.sync.assert_awaited_once()
         assert container._commands_synced is True
 
     async def test_sync_commands_once_does_not_mark_synced_on_failure(self):
         container = Container.__new__(Container)
         container._commands_synced = False
-        container.command_tree = type("Tree", (), {})()
-        container.command_tree.sync = AsyncMock(side_effect=RuntimeError("boom"))
+        container.discord_commands = Mock()
+        container.command_tree = Mock(set_translator=AsyncMock(), sync=AsyncMock(side_effect=RuntimeError("boom")))
 
         await Container._sync_commands_once(container)
 
@@ -59,8 +60,8 @@ class TestContainer:
         container.queue_worker = type("Worker", (), {})()
         container.queue_worker.stop = AsyncMock()
         container.queue_worker.is_running = Mock(return_value=True)
-        container.audio_queue = type("Queue", (), {})()
-        container.audio_queue.aclose = AsyncMock()
+        container.audio_queue = Mock(aclose=AsyncMock())
+        container.otel_runtime = Mock()
 
         await Container.shutdown(container)
 
@@ -201,7 +202,7 @@ class TestStreamNotificationsWiring:
         from src.bot_runtime.settings import Config
         from src.bot_runtime.stream_poller import StreamPoller
         from src.infrastructure.persistence.stream_notifications import JSONStreamNotificationRepository
-        from src.presentation.discord_command_handlers import StreamCommandUseCases
+        from src.presentation.discord_streams_handler import StreamCommandUseCases
 
         config = Config(env_file=_write_env(tmp_path, [*STREAM_CREDENTIALS, "STREAM_MAX_SUBSCRIPTIONS_PER_GUILD=7"]))
         container = Container(config)
@@ -275,7 +276,8 @@ class TestStreamPollerLifecycle:
     async def test_shutdown_stops_the_poller_and_closes_the_provider(self):
         container = Container.__new__(Container)
         container.queue_worker = Mock(is_running=Mock(return_value=False))
-        container.audio_queue = type("Queue", (), {})()
+        container.audio_queue = Mock(aclose=AsyncMock())
+        container.otel_runtime = Mock()
         container.stream_poller = Mock(stop=AsyncMock())
         first, second = Mock(aclose=AsyncMock()), Mock(aclose=AsyncMock())
         container.stream_providers = {"twitch": first, "other": second}

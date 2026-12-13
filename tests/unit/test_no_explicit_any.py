@@ -15,13 +15,12 @@ REPO_ROOT = Path(__file__).resolve().parents[2]
 _TYPING_MODULES = ("typing", "typing_extensions")
 
 ALLOWANCE: dict[str, int] = {
-    "src/bot_runtime/container.py": 4,
     "src/desktop/adapters/system_tray.py": 3,
     "src/desktop/gui/initial_setup_dialog.py": 3,
     "src/desktop/gui/main_window.py": 13,
     "src/desktop/gui/settings_gui_dialog.py": 29,
     "src/infrastructure/audio_queue.py": 2,
-    "src/infrastructure/discord/voice_channel.py": 7,
+    "src/infrastructure/discord/voice_channel.py": 6,
     "src/infrastructure/opentelemetry_runtime.py": 15,
     "src/infrastructure/persistence/interface_language_preferences.py": 2,
     "src/infrastructure/persistence/postgres_storage.py": 2,

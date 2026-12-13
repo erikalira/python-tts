@@ -7,7 +7,7 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
-from src.core.entities import TTSConfig
+from src.core.entities import TTSConfig, clamp_speech_rate
 from src.core.timeouts import DEFAULT_DESKTOP_HTTP_REQUEST_TIMEOUT_SECONDS
 
 # Load environment variables from .env file once for Desktop App defaults.
@@ -90,7 +90,7 @@ class DesktopAppConfig:
                 engine=os.getenv("TTS_ENGINE", "gtts"),
                 language=os.getenv("TTS_LANGUAGE", "pt"),
                 voice_id=os.getenv("TTS_VOICE_ID", "roa/pt-br"),
-                rate=int(os.getenv("TTS_RATE", "180")),
+                rate=clamp_speech_rate(int(os.getenv("TTS_RATE", "180"))),
                 output_device=os.getenv("TTS_OUTPUT_DEVICE"),
             ),
             discord=DiscordConfig(),

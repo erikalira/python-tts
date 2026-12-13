@@ -6,6 +6,8 @@ import logging
 from collections.abc import Iterable
 from typing import Protocol, runtime_checkable
 
+from src.core.entities import TTSEngineName
+
 
 class TTSDeliveryEngine(Protocol):
     """Contract for Desktop App delivery engines used by the fallback chain."""
@@ -40,7 +42,7 @@ def build_tts_engine_chain(
         "pyttsx3": local_engine,
     }
 
-    if preferred_engine == "pyttsx3":
+    if preferred_engine == TTSEngineName.PYTTSX3:
         engine_order = ("pyttsx3", "discord")
     else:
         engine_order = ("discord", "pyttsx3")
@@ -70,7 +72,7 @@ class TTSFallbackChain:
 
         if self._last_error_message is None:
             self._last_error_message = "No TTS engine is available"
-        self._logger.error("[TTS] Todos os engines falharam")
+        self._logger.error("[TTS] All engines failed")
         return False
 
     def is_available(self) -> bool:

@@ -11,6 +11,7 @@ from aiohttp import web
 
 from src.__version__ import __author__, __description__, __version__
 from src.application.dto import BotHealthResponseDTO
+from src.application.runtime_telemetry import NullRuntimeSpanContext
 from src.infrastructure.opentelemetry_runtime import OpenTelemetryRuntime
 
 logger = logging.getLogger(__name__)
@@ -115,11 +116,11 @@ class HTTPServer:
         with (
             self._otel_runtime.start_http_span(
                 "http.health",
-                headers=getattr(request, "headers", {}) or {},
+                headers=request.headers,
                 attributes={"http.route": "/health", "http.method": "GET"},
             )
             if self._otel_runtime is not None
-            else _null_span_context()
+            else NullRuntimeSpanContext()
         ):
             return web.json_response(asdict(BotHealthResponseDTO(status="healthy")))
 
@@ -173,15 +174,6 @@ class HTTPServer:
         """Stop HTTP server."""
         if self._runner:
             await self._runner.cleanup()
-
-
-class _null_span_context:
-    def __enter__(self) -> _null_span_context:
-        return self
-
-    def __exit__(self, exc_type, exc, tb) -> bool:
-        del exc_type, exc, tb
-        return False
 
 
 def _append_vary_origin(current: str | None) -> str:

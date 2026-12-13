@@ -21,3 +21,8 @@ dashboard grouped by `result_code` shift accordingly (HTTP status codes do not).
 | A connection failure that is not a Discord refusal, with a message mentioning "permission" (for example a socket permission error) | `voice_permission_denied` | `voice_connection_failed` |
 | Unrelated failure (speech provider, queue or configuration storage) whose message mentions "connection", "not connected", "dave" or "4017" | `voice_connection_failed` | `unknown_error` |
 | Unrelated failure whose message mentions "permission" (for example a local file permission error) | `voice_permission_denied` | `unknown_error` |
+
+Speech requests without an engine override are now labelled with the engine that
+serves them (for example `gtts`), or `unresolved` when the configuration cannot
+be read, instead of `configured_default`. This affects `/observability`, metrics
+and traces; update any dashboard or query that filters on `configured_default`.

@@ -806,9 +806,9 @@ class TestConfigVoiceFallThrough:
 
     def _builder(self):
         from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
-        from src.presentation.discord_command_handlers import _BaseConfigEmbedBuilder
+        from src.presentation.discord_config_embeds import BaseConfigEmbedBuilder
 
-        return _BaseConfigEmbedBuilder(RuntimeTTSCatalog())
+        return BaseConfigEmbedBuilder(RuntimeTTSCatalog())
 
     def test_raw_reference_id_resolves_to_fish_audio(self):
         selection = self._builder()._resolve_voice_selection("0123456789abcdef0123456789abcdef")

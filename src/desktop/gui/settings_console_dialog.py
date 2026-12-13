@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from src.application.tts_voice_catalog import TTSCatalog
+from src.core.entities import MAX_SPEECH_RATE, MIN_SPEECH_RATE, is_supported_speech_rate
 from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
 
 from ..config.desktop_config import ConfigurationValidator, DesktopAppConfig
@@ -62,9 +63,9 @@ class ConsoleConfig(ConfigInterface):
                 break
             try:
                 rate = int(rate_input)
-                if 50 <= rate <= 400:
+                if is_supported_speech_rate(rate):
                     break
-                print("Speed must be between 50 and 400!")
+                print(f"Speed must be between {MIN_SPEECH_RATE} and {MAX_SPEECH_RATE}!")
             except ValueError:
                 print("Speed must be a number!")
 

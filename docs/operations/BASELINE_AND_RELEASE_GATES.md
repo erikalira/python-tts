@@ -92,9 +92,11 @@ promote without creating flaky PR friction.
   `.\.venv\Scripts\python.exe scripts/test/quality_gates.py coverage --coverage-xml coverage.xml --config config/quality_gates.json`
 - `GET /observability` is an in-memory runtime snapshot. It is intentionally
   lightweight and resets on process restart.
-- Engine breakdown uses the explicit request override when present and falls
-  back to `configured_default` when the request relies on the guild/default
-  bot configuration.
+- Engine breakdown names the engine that handles the request: the explicit
+  override when present, otherwise the stored user, guild or default
+  configuration. Success, timeout and failure use the same value, in the
+  snapshot, in the OpenTelemetry metrics and on spans. `unresolved` appears only
+  when the configuration cannot be read.
 - `GET /health` remains the canonical readiness check for deploy automation.
 - Grafana dashboards are provisioned from
   `deploy/observability/grafana/dashboards/`.

@@ -3,6 +3,12 @@
 from __future__ import annotations
 
 from src.application.dto import (
+    CONFIG_RESULT_INVALID_FISH_AUDIO_VOICE_ID,
+    CONFIG_RESULT_MISSING_GUILD_ID,
+    CONFIG_RESULT_RATE_OUT_OF_RANGE,
+    CONFIG_RESULT_RESET_FAILED,
+    CONFIG_RESULT_SAVE_FAILED,
+    CONFIG_RESULT_UNSUPPORTED_ENGINE,
     JOIN_RESULT_MISSING_GUILD_ID,
     JOIN_RESULT_OK,
     JOIN_RESULT_USER_NOT_IN_CHANNEL,
@@ -25,11 +31,13 @@ from src.application.dto import (
     SPEAK_RESULT_VOICE_CHANNEL_NOT_FOUND,
     SPEAK_RESULT_VOICE_CONNECTION_FAILED,
     SPEAK_RESULT_VOICE_PERMISSION_DENIED,
+    ConfigureTTSResult,
     JoinVoiceChannelResult,
     LeaveVoiceChannelResult,
     SpeakTextResult,
 )
 from src.application.rate_limiting import RateLimitResult
+from src.core.entities import MAX_SPEECH_RATE, MIN_SPEECH_RATE, SUPPORTED_TTS_ENGINES
 from src.presentation.discord_i18n import DEFAULT_LOCALE, DiscordMessageCatalog
 
 _MESSAGES = DiscordMessageCatalog()
@@ -75,6 +83,29 @@ class DiscordSpeakPresenter:
         if code == SPEAK_RESULT_UNKNOWN_ERROR:
             return _MESSAGES.text("speak.unknown_error", locale)
         return _MESSAGES.text("speak.unexpected_error", locale)
+
+
+_CONFIG_ERROR_KEYS = {
+    CONFIG_RESULT_MISSING_GUILD_ID: "config.error.missing_guild_id",
+    CONFIG_RESULT_UNSUPPORTED_ENGINE: "config.error.unsupported_engine",
+    CONFIG_RESULT_INVALID_FISH_AUDIO_VOICE_ID: "config.error.invalid_fish_audio_voice_id",
+    CONFIG_RESULT_RATE_OUT_OF_RANGE: "config.error.rate_out_of_range",
+    CONFIG_RESULT_SAVE_FAILED: "config.error.save_failed",
+    CONFIG_RESULT_RESET_FAILED: "config.error.reset_failed",
+}
+
+
+class DiscordConfigPresenter:
+    """Map failed configuration results to Discord messages."""
+
+    def build_error_message(self, result: ConfigureTTSResult, locale: str = DEFAULT_LOCALE) -> str:
+        return _MESSAGES.text(
+            _CONFIG_ERROR_KEYS.get(result.code, "error.unexpected"),
+            locale,
+            engines=", ".join(repr(engine) for engine in SUPPORTED_TTS_ENGINES),
+            min_rate=MIN_SPEECH_RATE,
+            max_rate=MAX_SPEECH_RATE,
+        )
 
 
 class DiscordJoinPresenter:

@@ -2,10 +2,10 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 from src.application.desktop_bot import DesktopBotActionResult, DesktopBotVoiceContextResult
+from src.application.dto import DesktopConfigurationSaveResultDTO
 from src.desktop.config.desktop_config import DesktopAppConfig
 from src.desktop.gui.main_window import DesktopAppMainWindow
 from src.desktop.gui.main_window_presenter import ERROR_COLOR, SUCCESS_COLOR, WARNING_COLOR
-from src.desktop.results import DesktopConfigurationSaveResult
 
 
 class DummyVar:
@@ -146,7 +146,7 @@ def test_main_window_handle_save_uses_typed_save_result():
     new_config.discord.member_id = "123"
     window._build_config_from_form = Mock(return_value=new_config)
     window._on_save = Mock(
-        return_value=DesktopConfigurationSaveResult(
+        return_value=DesktopConfigurationSaveResultDTO(
             success=True,
             message="Configuration applied successfully",
         )

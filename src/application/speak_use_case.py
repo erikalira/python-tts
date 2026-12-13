@@ -15,11 +15,12 @@ from src.application.dto import (
 )
 from src.application.runtime_telemetry import RuntimeTelemetry
 from src.application.telemetry import BotRuntimeTelemetry, NoOpBotRuntimeTelemetry
+from src.application.tts_engine_label import resolve_engine_label
 from src.application.tts_queue_orchestrator import TTSQueueOrchestrator
 from src.application.tts_text import prepare_tts_text
 from src.application.voice_channel_resolution import VoiceChannelResolutionService
 from src.core.entities import AudioQueueItem, TTSRequest
-from src.core.interfaces import IAudioQueue, IVoiceChannelRepository
+from src.core.interfaces import IAudioQueue, IConfigRepository, IVoiceChannelRepository
 
 logger = logging.getLogger(__name__)
 
@@ -33,6 +34,7 @@ class SpeakTextUseCase:
         audio_queue: IAudioQueue,
         voice_channel_resolution: VoiceChannelResolutionService,
         queue_orchestrator: TTSQueueOrchestrator,
+        config_repository: IConfigRepository,
         max_text_length: int | None = None,
         queue_runtime_is_active: Callable[[], bool] | None = None,
         telemetry: BotRuntimeTelemetry | None = None,
@@ -43,6 +45,7 @@ class SpeakTextUseCase:
         self._max_text_length = max_text_length
         self._voice_channel_resolution = voice_channel_resolution
         self._queue_orchestrator = queue_orchestrator
+        self._config_repository = config_repository
         self._queue_runtime_is_active = queue_runtime_is_active or (lambda: False)
         self._telemetry = telemetry or NoOpBotRuntimeTelemetry()
         self._otel_runtime = otel_runtime
@@ -73,52 +76,19 @@ class SpeakTextUseCase:
         )
 
         if not domain_request.text:
-            self._record_submission_result(
-                request=domain_request,
-                accepted=False,
-                code=SPEAK_RESULT_MISSING_TEXT,
-            )
-            return SpeakTextResult(success=False, code=SPEAK_RESULT_MISSING_TEXT, queued=False)
+            return await self._reject(domain_request, SPEAK_RESULT_MISSING_TEXT)
 
         if domain_request.member_id is None:
-            self._record_submission_result(
-                request=domain_request,
-                accepted=False,
-                code=SPEAK_RESULT_USER_NOT_IN_CHANNEL,
-            )
-            return SpeakTextResult(
-                success=False,
-                code=SPEAK_RESULT_USER_NOT_IN_CHANNEL,
-                queued=False,
-            )
+            return await self._reject(domain_request, SPEAK_RESULT_USER_NOT_IN_CHANNEL)
 
         user_channel = await self._channel_repository.find_by_member_id(domain_request.member_id)
         if not user_channel:
-            self._record_submission_result(
-                request=domain_request,
-                accepted=False,
-                code=SPEAK_RESULT_USER_NOT_IN_CHANNEL,
-            )
-            return SpeakTextResult(
-                success=False,
-                code=SPEAK_RESULT_USER_NOT_IN_CHANNEL,
-                queued=False,
-            )
+            return await self._reject(domain_request, SPEAK_RESULT_USER_NOT_IN_CHANNEL)
 
-        item = AudioQueueItem(request=domain_request, trace_context=getattr(request, "trace_context", None))
+        item = AudioQueueItem(request=domain_request, trace_context=request.trace_context)
         item_id = await self._audio_queue.enqueue(item)
         if item_id is None:
-            self._record_submission_result(
-                request=domain_request,
-                accepted=False,
-                code=SPEAK_RESULT_QUEUE_FULL,
-            )
-            return SpeakTextResult(
-                success=False,
-                code=SPEAK_RESULT_QUEUE_FULL,
-                queued=False,
-                error_detail=item.error_message,
-            )
+            return await self._reject(domain_request, SPEAK_RESULT_QUEUE_FULL, error_detail=item.error_message)
 
         position = await self._audio_queue.get_item_position(item_id)
         guild_id = domain_request.guild_id
@@ -128,7 +98,7 @@ class SpeakTextUseCase:
             and self._queue_runtime_is_active()
             and not await self._audio_queue.is_guild_processing(guild_id)
         )
-        self._record_submission_result(
+        engine = await self._record_submission_result(
             request=domain_request,
             accepted=True,
             code=SPEAK_RESULT_QUEUED,
@@ -141,16 +111,16 @@ class SpeakTextUseCase:
             position=position,
             queue_size=status.size,
             item_id=item_id,
+            engine=engine,
         )
 
-    def _resolve_requested_engine(self, request: TTSRequest) -> str:
-        override = request.config_override
-        if override is not None and override.engine:
-            return override.engine
-        return "configured_default"
+    async def _reject(self, request: TTSRequest, code: str, *, error_detail: str | None = None) -> SpeakTextResult:
+        engine = await self._record_submission_result(request=request, accepted=False, code=code)
+        return SpeakTextResult(success=False, code=code, queued=False, error_detail=error_detail, engine=engine)
 
-    def _record_submission_result(self, *, request: TTSRequest, accepted: bool, code: str) -> None:
-        engine = self._resolve_requested_engine(request)
+    async def _record_submission_result(self, *, request: TTSRequest, accepted: bool, code: str) -> str:
+        """Record a submission in both telemetry sinks and return its engine label."""
+        engine = await resolve_engine_label(request, self._config_repository)
         self._telemetry.record_submission_result(
             request=request,
             accepted=accepted,
@@ -164,3 +134,4 @@ class SpeakTextUseCase:
                 result_code=code,
                 accepted=accepted,
             )
+        return engine

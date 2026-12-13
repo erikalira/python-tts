@@ -298,12 +298,12 @@ class DesktopAppMainWindow:
         return self._config_form._build_config_from_form()
 
     def _apply_message(self, variable: Any | None, label: Any, message: MainWindowMessage) -> None:
-        if variable is not None and hasattr(variable, "set"):
+        if variable is not None:
             variable.set(message.text)
         self._set_label_color(label, message.color)
 
     def _set_label_color(self, label: Any, color: str) -> None:
-        if label is not None and hasattr(label, "configure"):
+        if label is not None:
             label.configure(fg=color)
 
     def _clear_logs(self) -> None:

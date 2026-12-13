@@ -13,6 +13,8 @@ from src.core.entities import (
     DEFAULT_FISH_AUDIO_MODEL,
     SUPPORTED_TTS_ENGINES,
     TTSConfig,
+    TTSEngineName,
+    clamp_speech_rate,
     normalize_fish_audio_reference_id,
 )
 from src.core.timeouts import (
@@ -134,7 +136,7 @@ class Config:
             engine=self._getenv("TTS_ENGINE", "gtts").lower(),
             language=self._getenv("TTS_LANGUAGE", "pt"),
             voice_id=self._getenv("TTS_VOICE_ID", "roa/pt-br").strip(),
-            rate=int(self._getenv("TTS_RATE", "180")),
+            rate=clamp_speech_rate(int(self._getenv("TTS_RATE", "180"))),
         )
         self.config_storage_backend = self._getenv("CONFIG_STORAGE_BACKEND", "json").strip().lower() or "json"
         self.config_storage_dir = self._getenv("CONFIG_STORAGE_DIR", "configs")
@@ -185,7 +187,7 @@ class Config:
         # Fail the boot rather than let the first /speak discover the missing
         # credential. Conditional on selection, so operators who never use Fish
         # Audio are unaffected.
-        if self.tts_config.engine == "fish-audio":
+        if self.tts_config.engine == TTSEngineName.FISH_AUDIO:
             if not self.fish_audio_api_key:
                 return False, "FISH_AUDIO not set for TTS_ENGINE=fish-audio"
             # TTS_VOICE_ID defaults to another engine's value, which would boot

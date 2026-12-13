@@ -108,7 +108,18 @@ Notes:
   the bot before reaching the use case.
 - `guild_id` and `channel_id` remain optional.
 - `config_override` is optional and partial values are merged against the bot's
-  resolved base config.
+  resolved base config. The same fields are also accepted at the top level of
+  the payload.
+- the override is rejected with `400` and a plain-text reason when:
+  - `engine` is not a supported TTS engine (matched case-insensitively)
+  - the resolved engine is `fish-audio` and `voice_id` is not a 32-character
+    hexadecimal id
+  - `rate` is a number outside `50`-`300`; a non-numeric `rate` is ignored and
+    the base config rate applies
+- **breaking change**: a `rate` above `300` (previously accepted) and a `rate`
+  of `0` (previously ignored) now get `400`. A Desktop App saved with a higher
+  rate sends it on every request, so update the Desktop App or set its rate to
+  `300` or less.
 
 Response behavior:
 
