@@ -2,7 +2,32 @@
 
 ## Unreleased
 
+## 1.5.0 - 2026-12-15
+
+### Added
+
+- Fish Audio community voices in the `voice` autocomplete of `/config`,
+  `/server-config` and `/speak`. With `FISH_AUDIO` set, an empty field lists
+  the most used fish.audio voices in the user's Discord language, and typed text
+  searches the whole public library (title, description and tags). Suggestions
+  are marked 🐟 with their languages and use count; picking one stores its
+  reference_id, so pasting a 32-character id is no longer needed. Results come
+  from `GET https://api.fish.audio/model` with a 2-second budget and a 10-minute
+  in-memory cache; if the provider is slow or failing, only the curated voices
+  are suggested.
+- `/config` and `/server-config` replies explain how to search community voices
+  and name the title and author of a voice picked from the suggestions.
+
 ### Changed
+
+- `FISH_AUDIO_MODEL` now defaults to `s3-pro-free`, which replaced
+  `s2.1-pro-free` as Fish Audio's free model on 2026-12-02. A deployment that
+  still sets `s2.1-pro-free` keeps working (the provider routes it to
+  `s3-pro-free`), but should switch to the new name.
+- The `voice` option descriptions mention the community voice search.
+- Release and GCP deploy scripts: stricter pre-flight checks for gcloud
+  authentication and instance status, and IAP follow-ups isolated from the
+  deploy itself.
 
 Failed queued speech is now classified by error type instead of by words found
 in the error message. No result code is added, renamed or removed, but these
