@@ -9,6 +9,7 @@ from datetime import datetime, timedelta
 import discord
 from discord import app_commands
 
+from src.application.community_voices import CommunityVoice, CommunityVoiceDirectory, NoCommunityVoiceDirectory
 from src.application.discord_speak_request_builder import (
     DISCORD_SPEAK_PREP_MISSING_GUILD_ID,
     DISCORD_SPEAK_PREP_VOICE_CONFIG_UNAVAILABLE,
@@ -26,6 +27,7 @@ from src.application.use_cases import (
     SpeakTextUseCase,
 )
 from src.application.voice_runtime import VoiceRuntimeAvailability, VoiceRuntimeStatus
+from src.core.entities import normalize_fish_audio_reference_id
 from src.presentation.discord_command_handlers import (
     DiscordAboutCommandHandler,
     DiscordConfigCommandHandler,
@@ -47,6 +49,9 @@ from src.presentation.discord_presenters import (
 )
 
 logger = logging.getLogger(__name__)
+_DISCORD_MAX_CHOICES = 25
+_DISCORD_MAX_CHOICE_NAME = 100
+_MIN_COMMUNITY_SUGGESTIONS = 10
 _ALLOW_RATE_LIMIT_RESULT = RateLimitResult(allowed=True, scope="disabled")
 
 
@@ -68,6 +73,7 @@ class DiscordCommands:
         rate_limit_window_seconds: float = 0,
         interface_language_use_case: ConfigureInterfaceLanguageUseCase | None = None,
         stream_use_cases: StreamCommandUseCases | None = None,
+        community_voices: CommunityVoiceDirectory | None = None,
     ) -> None:
         self._tree = tree
         self._speak_use_case = speak_use_case
@@ -77,6 +83,7 @@ class DiscordCommands:
         self._leave_use_case = leave_use_case
         self._voice_runtime_availability = voice_runtime_availability
         self._tts_catalog = tts_catalog
+        self._community_voices: CommunityVoiceDirectory = community_voices or NoCommunityVoiceDirectory()
         self._runtime_context_provider = runtime_context_provider
         self._rate_limiter = rate_limiter
         self._rate_limit_max_requests = rate_limit_max_requests
@@ -86,8 +93,10 @@ class DiscordCommands:
         self._join_presenter = DiscordJoinPresenter()
         self._leave_presenter = DiscordLeavePresenter()
         self._speak_presenter = DiscordSpeakPresenter()
-        self._config_handler = DiscordConfigCommandHandler(config_use_case, tts_catalog)
-        self._server_config_handler = DiscordServerConfigCommandHandler(config_use_case, tts_catalog)
+        self._config_handler = DiscordConfigCommandHandler(config_use_case, tts_catalog, self._community_voices)
+        self._server_config_handler = DiscordServerConfigCommandHandler(
+            config_use_case, tts_catalog, self._community_voices
+        )
         self._about_handler = DiscordAboutCommandHandler()
         self._streams_handler = DiscordStreamsCommandHandler(stream_use_cases)
         self._speak_request_builder = DiscordSpeakRequestBuilder(config_use_case, tts_catalog)
@@ -640,6 +649,13 @@ class DiscordCommands:
         interaction: discord.Interaction,
         current: str,
     ) -> list[app_commands.Choice[str]]:
+        """Suggest curated catalog voices first, then Fish Audio community voices.
+
+        Community voices fill whatever room the catalog leaves, but always get
+        at least ``_MIN_COMMUNITY_SUGGESTIONS`` slots so a broad query does not
+        hide them behind curated matches. Their choice value is the raw
+        reference_id, which the ``voice`` option already accepts.
+        """
         options = self._tts_catalog.list_voice_options()
         current_normalized = current.lower().strip()
 
@@ -652,4 +668,67 @@ class DiscordCommands:
                 or current_normalized in option.key.lower()
             ]
 
-        return [app_commands.Choice(name=option.label, value=option.key) for option in options[:25]]
+        catalog_choices = [app_commands.Choice(name=option.label, value=option.key) for option in options]
+        community_choices = await self._community_voice_choices(interaction, current)
+        if community_choices:
+            catalog_room = max(
+                _DISCORD_MAX_CHOICES - len(community_choices), _DISCORD_MAX_CHOICES - _MIN_COMMUNITY_SUGGESTIONS
+            )
+            catalog_choices = catalog_choices[:catalog_room]
+        return (catalog_choices + community_choices)[:_DISCORD_MAX_CHOICES]
+
+    async def _community_voice_choices(
+        self, interaction: discord.Interaction, current: str
+    ) -> list[app_commands.Choice[str]]:
+        if not self._community_voices.is_available:
+            return []
+        query = current.strip()
+        # A pasted reference_id is already a complete answer; searching for it
+        # as a title would only add noise under the user's own input.
+        if normalize_fish_audio_reference_id(query) is not None:
+            return []
+        # Browsing (empty query) is narrowed to the user's language so the first
+        # list is useful; a typed search is not, so any voice can be found.
+        language = None if query else self._community_voice_language(interaction)
+        try:
+            voices = await self._community_voices.search(
+                query, language=language, limit=_DISCORD_MAX_CHOICES - _MIN_COMMUNITY_SUGGESTIONS
+            )
+        except Exception:
+            logger.warning("[AUTOCOMPLETE] Community voice search failed", exc_info=True)
+            return []
+        return [
+            app_commands.Choice(name=self._community_voice_choice_name(voice), value=voice.reference_id)
+            for voice in voices
+        ]
+
+    @staticmethod
+    def _community_voice_language(interaction: discord.Interaction) -> str | None:
+        locale = getattr(interaction, "locale", None)
+        raw = str(getattr(locale, "value", locale) or "").strip()
+        language = raw.split("-")[0].lower()
+        return language or None
+
+    @staticmethod
+    def _community_voice_choice_name(voice: CommunityVoice) -> str:
+        details = []
+        if voice.languages:
+            details.append("/".join(voice.languages[:3]))
+        if voice.use_count:
+            details.append(f"▶ {_compact_count(voice.use_count)}")
+        suffix = f" ({' · '.join(details)})" if details else ""
+        prefix = "🐟 Fish Audio · "
+        title_room = _DISCORD_MAX_CHOICE_NAME - len(prefix) - len(suffix)
+        title = " ".join(voice.title.split())
+        if len(title) > title_room:
+            title = title[: max(title_room - 1, 1)] + "…"
+        return f"{prefix}{title}{suffix}"[:_DISCORD_MAX_CHOICE_NAME]
+
+
+def _compact_count(value: int) -> str:
+    """Render a use count the way the fish.audio library does (12.3k, 1.2M)."""
+    if value >= 1_000_000:
+        return f"{value / 1_000_000:.1f}M".replace(".0M", "M")
+    if value >= 1_000:
+        return f"{value / 1_000:.1f}k".replace(".0k", "k")
+    return str(value)

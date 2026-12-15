@@ -10,19 +10,45 @@ bot scope that is configured for it.
 
 ## Selecting a voice
 
-Unlike the other engines, this one ships no voice catalog. The voice is a Fish
-Audio **`reference_id`** that you supply, and the application neither curates
-nor verifies it.
+Unlike the other engines, this one ships no curated voice catalog. The voice is
+a Fish Audio **`reference_id`**: a 32-hexadecimal identifier of a voice model in
+the fish.audio public library (or your own account).
 
-1. Open a voice model on <https://fish.audio> and copy its id from the URL. It is
-   32 hexadecimal characters, for example `0123456789abcdef0123456789abcdef`.
-2. Paste it into the existing `voice` option:
+### From Discord: search as you type
 
-   ```
-   /config voice:0123456789abcdef0123456789abcdef          # for yourself in this guild
-   /server-config voice:0123456789abcdef0123456789abcdef   # for the whole guild
-   /speak text:olá voice:0123456789abcdef0123456789abcdef  # one utterance only, config unchanged
-   ```
+When `FISH_AUDIO` is set, the `voice` option of `/config`, `/server-config` and
+`/speak` suggests community voices from the fish.audio library next to the
+curated ones. They are marked with 🐟 and show the voice languages and how many
+times the voice was used:
+
+```
+/config voice:narrador        →  🐟 Fish Audio · Narrador Épico (pt · ▶ 12.3k)
+```
+
+- **Empty field:** the most used voices in your Discord language.
+- **Typed text:** a search over voice titles, descriptions and tags in every
+  language, best match first (e.g. `anime`, `narrator`, `pt-br`, a character
+  name).
+- Picking a suggestion stores its `reference_id`; the confirmation shows the
+  voice title and author.
+
+Suggestions come from `GET https://api.fish.audio/model`, the endpoint behind
+fish.audio's *Discover* page, with `title`, `language` and `sort_by`
+(`score` for a search, `task_count` when browsing). Each request has a 2-second
+budget, because Discord drops an autocomplete answer after 3 seconds, and the
+answers are cached in memory for 10 minutes. If the provider is slow or
+failing, only the curated suggestions appear; nothing errors.
+
+### Pasting an id
+
+You can still paste an id found on <https://fish.audio> (copy it from the voice
+page URL), for example `0123456789abcdef0123456789abcdef`:
+
+```
+/config voice:0123456789abcdef0123456789abcdef          # for yourself in this guild
+/server-config voice:0123456789abcdef0123456789abcdef   # for the whole guild
+/speak text:olá voice:0123456789abcdef0123456789abcdef  # one utterance only, config unchanged
+```
 
 The `voice` option takes either a catalog key or a raw Fish `reference_id`. A
 catalog key always wins; anything that is not one but has the shape of a
@@ -33,9 +59,8 @@ Only the *shape* is validated. A well-formed id that does not exist remotely is
 accepted here and fails later with a voice-not-found error. Your stored
 `language` is left untouched, because the Fish voice model determines it.
 
-Fish Audio voices do not appear in the voice autocomplete or in the Desktop App
-engine picker. That is by design, not an omission — type the id in full and it
-is accepted even though it matches no suggestion.
+Fish Audio voices do not appear in the Desktop App engine picker: the engine is
+bot-only.
 
 ### The voice may not be yours
 
@@ -51,8 +76,10 @@ voice for yourself, and means any member can also point your account at any
 public voice on fish.audio. `/speak voice:` does the same for a single utterance
 without storing anything.
 
-That matters because the fish.audio library contains clones of real people,
-including public figures, and impersonation is restricted by both Fish Audio's
+The autocomplete makes that library easier to browse; it grants nothing a
+pasted id did not already allow, but it does put the most used voices one
+click away. That matters because the fish.audio library contains clones of real
+people, including public figures, and impersonation is restricted by both Fish Audio's
 and Discord's terms. The account at risk is the one holding `FISH_AUDIO`:
 enforcement would take the credential, and the engine with it. On a private
 server with known members this is usually acceptable. Before putting this bot
@@ -64,8 +91,23 @@ unsetting `FISH_AUDIO` and losing the engine.
 
 | Variable | Required | Notes |
 |---|---|---|
-| `FISH_AUDIO` | Only when the engine is used | API key from <https://fish.audio/app/api-keys/>. Store as a secret. In Kubernetes it is an optional key of the `bot-secrets` Secret. |
-| `FISH_AUDIO_MODEL` | No | Model sent as the `model` request header. Defaults to `s2.1-pro-free`. Not a secret; lives in the `bot-config` ConfigMap. |
+| `FISH_AUDIO` | Only when the engine is used | API key from <https://fish.audio/app/api-keys/>. Store as a secret. In Kubernetes it is an optional key of the `bot-secrets` Secret. Also enables community voice suggestions in the `voice` autocomplete. |
+| `FISH_AUDIO_MODEL` | No | Model sent as the `model` request header. Defaults to `s3-pro-free`. Not a secret; lives in the `bot-config` ConfigMap. |
+
+### Models
+
+Valid `model` header values (per the official `fish-audio-sdk` 1.17):
+`s1`, `s2-pro`, `s2.1-pro`, `s2.1-pro-free`, `drama-3`, `s3-pro`, `s3-pro-free`.
+
+- **`s3-pro-free`** (default) — the free tier of S3 Pro, for testing and
+  development under fair-use limits. It replaced `s2.1-pro-free` on 2026-12-02;
+  requests that still send `s2.1-pro-free` are routed to it and stay free. It
+  does not accept `latency: "low"` (this engine does not send it) and carries no
+  enterprise latency or data-processing guarantees.
+- **`s3-pro`** — the paid model Fish Audio recommends for production, and what
+  the API uses when the header is omitted.
+- **`s1`** — deprecated; retired on 2026-12-31, after which it is served by
+  `s3-pro`.
 
 Startup fails when the bot boots with `TTS_ENGINE=fish-audio` and `FISH_AUDIO`
 is empty, rather than letting the first `/speak` discover the gap. A guild can
@@ -90,22 +132,24 @@ There are **two independent ledgers**, as the API's own 402 response states:
 | Ledger | Endpoint | Consumed by |
 |---|---|---|
 | Platform credit | `GET /wallet/self/package` | The fish.audio web UI |
-| API credit | `GET /wallet/self/api-credit` | The paid models (`s1`, `s2.1-pro`) |
+| API credit | `GET /wallet/self/api-credit` | The paid models (`s1`, `s2.1-pro`, `s3-pro`) |
 
-The `s2.1-pro-free` model draws on **neither**. A synthesis request with that
+The `s2.1-pro-free` model drew on **neither**. A synthesis request with that
 model header was measured leaving the platform package balance unchanged, on an
-account with zero API credit.
+account with zero API credit. Its replacement `s3-pro-free` is documented as
+free under the same fair-use terms; it has not been re-measured here.
 
 Two consequences:
 
 - **Omitting the `model` header does not silently bill you.** The header
-  defaults to the paid `s2.1-pro`, which answers `402` on an account without
+  defaults to the paid `s3-pro`, which answers `402` on an account without
   credit — no audio, no charge. The bot therefore always sends the header
   explicitly, and the value is configurable rather than hardcoded.
-- **The free model is announced only through 2026-11-30.** When it stops being
-  served, the failure is a loud `402` naming the configured model, not a
-  surprise invoice. Switch `FISH_AUDIO_MODEL` to `s2.1-pro` with funded API
-  credit, or move the affected scopes to another engine.
+- **Free tiers get renamed and retired.** `s2.1-pro-free` was announced only
+  through 2026-11-30 and was replaced by `s3-pro-free`. When a free tier stops
+  being served, the failure is a loud `402` naming the configured model, not a
+  surprise invoice. Switch `FISH_AUDIO_MODEL` to the current free tier, or to
+  `s3-pro` with funded API credit, or move the affected scopes to another engine.
 
 ## Credential status
 
@@ -116,7 +160,7 @@ worst case is consumption of the free quota and misuse of the account's identity
 to generate content, not financial loss.
 
 **That bound disappears the moment the account is funded.** Adding API credit —
-which this document recommends for the 2026-11-30 free-model sunset — converts an
+which this document names as the fallback when a free tier ends — converts an
 exposed key from a quota nuisance into a spending credential.
 
 **Rotate the key before adding any API credit.** Treat that as a precondition of

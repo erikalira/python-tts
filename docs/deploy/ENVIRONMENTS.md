@@ -52,7 +52,7 @@ observability are already working.
 | `TTS_RATE` | Optional | Optional | No | Defaults to `180`. |
 | `TTS_OUTPUT_DEVICE` | Optional | No | No | Desktop-only local audio output setting. |
 | `FISH_AUDIO` | Optional | Yes when `fish-audio` is used | Yes when `fish-audio` is used | Fish Audio API key. Store as a secret and never commit real values. Startup fails when `TTS_ENGINE=fish-audio` and this is empty. Bot-only: the Desktop App never needs it. |
-| `FISH_AUDIO_MODEL` | Optional | Optional | Optional | Model sent as the Fish Audio `model` request header. Defaults to `s2.1-pro-free`. Not a secret. Omitting the header entirely would fall back to the paid default, so the bot always sends this value explicitly. |
+| `FISH_AUDIO_MODEL` | Optional | Optional | Optional | Model sent as the Fish Audio `model` request header. Defaults to `s3-pro-free`, which replaced `s2.1-pro-free` on 2026-12-02. Not a secret. Omitting the header entirely would fall back to the paid default, so the bot always sends this value explicitly. |
 | `MAX_TEXT_LENGTH` | Optional | Optional | No | Bot runtime limit for incoming text. |
 | `CONFIG_STORAGE_BACKEND` | Optional | Yes | Yes in practice for production | `json` for local dev, `postgres` for production-grade bot persistence. |
 | `CONFIG_STORAGE_DIR` | Optional | No | No | Directory used only by the JSON config backend. |

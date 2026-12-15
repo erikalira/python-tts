@@ -142,6 +142,6 @@ def test_container_builds_no_fish_audio_settings_without_a_key():
     container = Container.__new__(Container)
     config = Mock()
     config.fish_audio_api_key = None
-    config.fish_audio_model = "s2.1-pro-free"
+    config.fish_audio_model = "s3-pro-free"
 
     assert container._build_fish_audio_settings(config) is None

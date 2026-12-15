@@ -51,6 +51,11 @@ _MESSAGES: dict[str, dict[str, str]] = {
             "Atenção: o texto enviado sai deste servidor para o Fish Audio, que pode retê-lo para treinar "
             "os modelos dele."
         ),
+        "voice_resolution.fish.author": "Voz da comunidade **{title}**, criada por {author}.",
+        "voice_resolution.fish.discover": (
+            "💡 Para trocar, use `/config voice:` e digite um nome (ex.: narrador, anime, pt-br): "
+            "as vozes da comunidade do fish.audio aparecem nas sugestões com 🐟."
+        ),
         "voice_resolution.pyttsx3.found": "Voz do Windows encontrada para '{voice_id}'.",
         "voice_resolution.pyttsx3.missing": "Voice ID '{voice_id}' não encontrado; o pyttsx3 usará a voz padrão do Windows.",
         "server_config.permission.update": "❌ Você precisa da permissão de gerenciar o servidor para alterar a voz padrão.",
@@ -189,6 +194,11 @@ _MESSAGES: dict[str, dict[str, str]] = {
             "Note: text spoken through this engine leaves this server for Fish Audio, which may retain "
             "it to train their models."
         ),
+        "voice_resolution.fish.author": "Community voice **{title}**, created by {author}.",
+        "voice_resolution.fish.discover": (
+            "💡 To switch, use `/config voice:` and type a name (e.g. narrator, anime, british): "
+            "fish.audio community voices show up in the suggestions marked 🐟."
+        ),
         "voice_resolution.pyttsx3.found": "Windows voice found for '{voice_id}'.",
         "voice_resolution.pyttsx3.missing": "Voice ID '{voice_id}' was not found; pyttsx3 will use the default Windows voice.",
         "server_config.permission.update": "❌ You need the manage server permission to change the default voice.",
@@ -295,12 +305,12 @@ _COMMAND_TRANSLATIONS: dict[str, dict[str, str]] = {
         "cmd.leave.description": "Faz o bot sair do canal de voz",
         "cmd.speak.description": "Faz o bot falar o texto informado no canal de voz",
         "cmd.speak.text": "Texto para falar",
-        "cmd.speak.voice": "Escolha uma voz apenas para esta fala",
+        "cmd.speak.voice": "Voz só para esta fala; digite para buscar também vozes da comunidade Fish Audio 🐟",
         "cmd.config.description": "Configura suas preferências pessoais de TTS",
-        "cmd.config.voice": "Escolha a voz completa que o bot deve usar",
+        "cmd.config.voice": "Escolha uma voz; digite um nome para buscar vozes da comunidade Fish Audio 🐟",
         "cmd.config_reset.description": "Reseta seu override pessoal de voz",
         "cmd.server_config.description": "Configura a voz padrão do servidor",
-        "cmd.server_config.voice": "Escolha a voz padrão para usuários sem configuração pessoal",
+        "cmd.server_config.voice": "Voz padrão do servidor; digite para buscar vozes da comunidade Fish Audio 🐟",
         "cmd.server_config_reset.description": "Reseta a voz padrão do servidor",
         "cmd.language.description": "Configura o idioma da sua interface",
         "cmd.language.language": "Escolha o idioma da interface",
@@ -321,12 +331,12 @@ _COMMAND_TRANSLATIONS: dict[str, dict[str, str]] = {
         "cmd.leave.description": "Make the bot leave the voice channel",
         "cmd.speak.description": "Make the bot speak the given text in voice channel",
         "cmd.speak.text": "Text to speak",
-        "cmd.speak.voice": "Choose a voice only for this speech",
+        "cmd.speak.voice": "Voice for this speech only; type to also search Fish Audio community voices 🐟",
         "cmd.config.description": "Configure your personal TTS settings",
-        "cmd.config.voice": "Choose the full voice the bot should use",
+        "cmd.config.voice": "Pick a voice; type a name to search Fish Audio community voices 🐟",
         "cmd.config_reset.description": "Reset your personal voice override",
         "cmd.server_config.description": "Configure the default server voice",
-        "cmd.server_config.voice": "Choose the default voice for users without personal settings",
+        "cmd.server_config.voice": "Server default voice; type to search Fish Audio community voices 🐟",
         "cmd.server_config_reset.description": "Reset the default server voice",
         "cmd.language.description": "Configure your interface language",
         "cmd.language.language": "Choose the interface language",

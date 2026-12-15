@@ -360,7 +360,7 @@ class TestFishAudioEngine:
             assert audio.path.endswith(".mp3")
             assert Path(audio.path).read_bytes() == b"ID3audio-bytes"
             assert calls[0]["url"] == "https://api.fish.audio/v1/tts"
-            assert calls[0]["headers"]["model"] == "s2.1-pro-free"
+            assert calls[0]["headers"]["model"] == "s3-pro-free"
             assert calls[0]["headers"]["Authorization"] == "Bearer secret-key-value"
             assert calls[0]["json"]["reference_id"] == FISH_VOICE_ID
             assert calls[0]["json"]["text"] == "Olá mundo"
@@ -506,9 +506,9 @@ class TestFishAudioEngine:
         patcher, _calls = _patch_fish_session(response)
 
         with patcher, pytest.raises(FishAudioError) as excinfo:
-            await self._engine(model="s2.1-pro-free").generate_audio("Oi", self._config())
+            await self._engine(model="s3-pro-free").generate_audio("Oi", self._config())
 
-        assert "s2.1-pro-free" in str(excinfo.value)
+        assert "s3-pro-free" in str(excinfo.value)
 
     async def test_generate_audio_cleans_temp_file_on_error(self):
         created: list[str] = []

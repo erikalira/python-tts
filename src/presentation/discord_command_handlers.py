@@ -11,6 +11,7 @@ from dataclasses import dataclass
 import discord
 from discord.app_commands import Choice
 
+from src.application.community_voices import CommunityVoiceDirectory, NoCommunityVoiceDirectory
 from src.application.dto import ConfigureTTSResult, TTSConfigurationData
 from src.application.stream_notifications import (
     AddStreamer,
@@ -27,6 +28,12 @@ from src.core.entities import normalize_fish_audio_reference_id
 from src.presentation.discord_i18n import DEFAULT_LOCALE, DiscordMessageCatalog, escape_user_text
 
 logger = logging.getLogger(__name__)
+_EMBED_FIELD_VALUE_LIMIT = 1024
+
+
+def _shorten(text: str, limit: int) -> str:
+    """Cut ``text`` to ``limit`` characters, marking the cut with an ellipsis."""
+    return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
 @dataclass(frozen=True)
@@ -44,8 +51,9 @@ class _VoiceSelection:
 
 
 class _BaseConfigEmbedBuilder:
-    def __init__(self, tts_catalog: TTSCatalog) -> None:
+    def __init__(self, tts_catalog: TTSCatalog, community_voices: CommunityVoiceDirectory | None = None) -> None:
         self._tts_catalog = tts_catalog
+        self._community_voices: CommunityVoiceDirectory = community_voices or NoCommunityVoiceDirectory()
         self._messages = DiscordMessageCatalog()
 
     def _resolve_voice_selection(self, voice: str) -> _VoiceSelection | None:
@@ -86,42 +94,55 @@ class _BaseConfigEmbedBuilder:
         if engine == "edge-tts":
             return f"Edge TTS - {voice_id}"
         if engine == "fish-audio":
+            community_voice = self._community_voices.cached_voice(voice_id)
+            if community_voice is not None:
+                return f"Fish Audio - {escape_user_text(_shorten(community_voice.title, 80))}"
             return f"Fish Audio - {voice_id}"
         return f"R.E.P.O. - {voice_id}"
 
     def _add_voice_resolution_field(self, embed: discord.Embed, engine: str, voice_id: str, locale: str) -> None:
+        message = self._voice_resolution_text(engine, voice_id, locale)
+        # Shown under every engine, not only Fish: the point is that someone on
+        # a curated voice learns the community library exists at all.
+        if self._community_voices.is_available:
+            message = f"{message}\n{self._messages.text('voice_resolution.fish.discover', locale)}"
+        embed.add_field(
+            name=self._messages.text("voice_resolution.name", locale),
+            value=_shorten(message, _EMBED_FIELD_VALUE_LIMIT),
+            inline=False,
+        )
+
+    def _voice_resolution_text(self, engine: str, voice_id: str, locale: str) -> str:
         if engine == "gtts":
-            embed.add_field(
-                name=self._messages.text("voice_resolution.name", locale),
-                value=self._messages.text("voice_resolution.gtts", locale),
-                inline=False,
-            )
-            return
-
+            return self._messages.text("voice_resolution.gtts", locale)
         if engine == "edge-tts":
-            embed.add_field(
-                name=self._messages.text("voice_resolution.name", locale),
-                value=self._messages.text("voice_resolution.edge", locale, voice_id=voice_id),
-                inline=False,
-            )
-            return
-
+            return self._messages.text("voice_resolution.edge", locale, voice_id=voice_id)
         # Fish Audio voices are remote and user-supplied, so there is no local
         # catalog to check against: falling through would reach the pyttsx3
         # branch and report a Windows voice lookup for a remote reference_id.
         if engine == "fish-audio":
-            embed.add_field(
-                name=self._messages.text("voice_resolution.name", locale),
-                value=self._messages.text("voice_resolution.fish", locale, voice_id=voice_id),
-                inline=False,
-            )
-            return
-
+            return self._fish_voice_resolution_text(voice_id, locale)
         if self._tts_catalog.is_voice_available(engine=engine, voice_id=voice_id):
-            message = self._messages.text("voice_resolution.pyttsx3.found", locale, voice_id=voice_id)
-        else:
-            message = self._messages.text("voice_resolution.pyttsx3.missing", locale, voice_id=voice_id)
-        embed.add_field(name=self._messages.text("voice_resolution.name", locale), value=message, inline=False)
+            return self._messages.text("voice_resolution.pyttsx3.found", locale, voice_id=voice_id)
+        return self._messages.text("voice_resolution.pyttsx3.missing", locale, voice_id=voice_id)
+
+    def _fish_voice_resolution_text(self, voice_id: str, locale: str) -> str:
+        text = self._messages.text("voice_resolution.fish", locale, voice_id=voice_id)
+        community_voice = self._community_voices.cached_voice(voice_id)
+        if community_voice is not None and community_voice.author:
+            # Community metadata is third-party text: escaped so a crafted
+            # title or nickname cannot inject markdown or masked links.
+            text = (
+                self._messages.text(
+                    "voice_resolution.fish.author",
+                    locale,
+                    title=escape_user_text(_shorten(community_voice.title, 80)),
+                    author=escape_user_text(_shorten(community_voice.author, 40)),
+                )
+                + " "
+                + text
+            )
+        return text
 
     def _scope_label(self, scope: str | None, locale: str) -> str:
         if scope == "user":
@@ -139,8 +160,13 @@ class _BaseConfigEmbedBuilder:
 class DiscordConfigCommandHandler(_BaseConfigEmbedBuilder):
     """Handle the `/config` command flow and embed construction."""
 
-    def __init__(self, config_use_case: ConfigureTTSUseCase, tts_catalog: TTSCatalog) -> None:
-        super().__init__(tts_catalog)
+    def __init__(
+        self,
+        config_use_case: ConfigureTTSUseCase,
+        tts_catalog: TTSCatalog,
+        community_voices: CommunityVoiceDirectory | None = None,
+    ) -> None:
+        super().__init__(tts_catalog, community_voices)
         self._config_use_case = config_use_case
 
     async def handle(
@@ -306,8 +332,13 @@ class DiscordConfigCommandHandler(_BaseConfigEmbedBuilder):
 class DiscordServerConfigCommandHandler(_BaseConfigEmbedBuilder):
     """Handle the `/server-config` command flow for guild defaults."""
 
-    def __init__(self, config_use_case: ConfigureTTSUseCase, tts_catalog: TTSCatalog) -> None:
-        super().__init__(tts_catalog)
+    def __init__(
+        self,
+        config_use_case: ConfigureTTSUseCase,
+        tts_catalog: TTSCatalog,
+        community_voices: CommunityVoiceDirectory | None = None,
+    ) -> None:
+        super().__init__(tts_catalog, community_voices)
         self._config_use_case = config_use_case
 
     async def handle(
