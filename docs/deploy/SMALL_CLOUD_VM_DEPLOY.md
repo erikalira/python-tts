@@ -193,7 +193,16 @@ public IP, ephemeral or not, and your own IP do not matter for deploys.
 
 The scripts authenticate with **your own key**, the one whose public half is
 `ssh_public_key` in OpenTofu (default `~/.ssh/python-tts-gcp`, override with
-`GCP_SSH_KEY_FILE`). They pass it as `--ssh-key-file` and refuse to run if the
+`GCP_SSH_KEY_FILE`).
+
+> **Keep `ssh_public_key` equal to the `.pub` of `GCP_SSH_KEY_FILE`.** The
+> instance accepts only the OpenTofu key (`block-project-ssh-keys`), and every
+> `tofu apply` rewrites `ssh-keys` to it. A key `gcloud` added on its own (a
+> plan line removing `ubuntu:ssh-ed25519 ... <you>@<host>`) is dropped by the
+> next apply, and with it your SSH access. Check with
+> `cat ~/.ssh/python-tts-gcp.pub` before applying.
+
+They pass it as `--ssh-key-file` and refuse to run if the
 private key or its `.pub` is missing: otherwise `gcloud` would generate a
 passphrase-less `~/.ssh/google_compute_engine` and push it into metadata. A key
 without a passphrase works but prints a warning; protect it with
@@ -665,8 +674,10 @@ The design and its threat model are [ADR 0010](../adr/0010-approved-ci-deploys-t
 
 ### One-time setup (on your machine)
 
-1. In `infra/environments/gcp/terraform.tfvars` set
-   `ci_deploy_github_repository_id` to the output of
+1. Confirm `ssh_public_key` in `infra/environments/gcp/terraform.tfvars` is the
+   `.pub` of your `GCP_SSH_KEY_FILE` (see [Access](#access)); otherwise the
+   apply removes your SSH access and step 2 cannot reach the host. In the same
+   file set `ci_deploy_github_repository_id` to the output of
    `gh api repos/erikalira/python-tts --jq .id`, then `tofu apply`. It creates
    the identity pool, the provider, the service account and its two
    instance-scoped roles, and enables the APIs they need.
