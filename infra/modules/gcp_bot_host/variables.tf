@@ -161,3 +161,20 @@ variable "labels" {
   type        = map(string)
   default     = {}
 }
+
+variable "ci_deploy_github_repository_id" {
+  description = "Numeric GitHub repository id allowed to deploy through Workload Identity Federation (Settings has no field for it; read it with `gh api repos/OWNER/REPO --jq .id`). Empty disables CI deploys and creates none of their resources."
+  type        = string
+  default     = ""
+
+  validation {
+    condition     = can(regex("^[0-9]*$", var.ci_deploy_github_repository_id))
+    error_message = "ci_deploy_github_repository_id must be the numeric repository id, not owner/name."
+  }
+}
+
+variable "ci_deploy_github_environment" {
+  description = "GitHub environment whose jobs may deploy. Protect it with required reviewers in the repository settings."
+  type        = string
+  default     = "cloud-vm-production"
+}

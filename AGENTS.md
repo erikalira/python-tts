@@ -60,13 +60,18 @@ OCI environment is provisioned except for the instance (every apply so far
 returned `Out of host capacity`); a later `tofu apply` creates only the missing
 instance.
 
-**Deploys are manual, by decision, and run from the maintainer's machine.**
-Release and deploy with `./scripts/deploy/release.sh vX.Y.Z`; roll back with
-`./scripts/deploy/deploy-gcp.sh --rollback`. SSH to the host goes through IAP
-(`gcloud compute ssh --tunnel-through-iap`), not a direct connection. Do not
-propose the `Deploy Cloud VM` workflow's real-deploy mode, or allowlisting
+**Deploys run either from the maintainer's machine or from GitHub Actions
+after the maintainer's approval.** Locally: release and deploy with
+`./scripts/deploy/release.sh vX.Y.Z`, roll back with
+`./scripts/deploy/deploy-gcp.sh --rollback`. From GitHub (also the mobile app):
+`Cut Release` tags and starts `Release`; `Deploy Cloud VM` deploys or rolls back
+in the approval-protected `cloud-vm-production` environment, reaching the host
+through IAP with a keyless Google identity and a forced-command deploy key
+(ADR 0010). SSH to the host goes through IAP (`gcloud compute ssh
+--tunnel-through-iap`), not a direct connection. Do not propose allowlisting
 GitHub runner ranges, a personal IP, or any other direct-SSH path in the
-firewall.
+firewall, and do not widen the CI identity, the forced command or the
+environment protection without a new decision.
 
 Release tags are `vX.Y.Z` in git and publish to GHCR without the `v`; the
 tooling resolves it. Create a tag only after committing, and let `release.sh`
@@ -75,8 +80,9 @@ do it: it requires a clean `main` level with `origin/main` and a tag equal to
 
 Procedure, access troubleshooting and first-time setup:
 `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md`. Decisions:
-`docs/adr/0008-oci-ampere-a1-deployment-target.md` and
-`docs/adr/0009-iap-only-ssh-and-local-deploys.md`.
+`docs/adr/0008-oci-ampere-a1-deployment-target.md`,
+`docs/adr/0009-iap-only-ssh-and-local-deploys.md` and
+`docs/adr/0010-approved-ci-deploys-through-iap.md`.
 
 # Validation
 

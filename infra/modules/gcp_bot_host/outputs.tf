@@ -32,3 +32,18 @@ output "network_name" {
   description = "Name of the VPC guarding the instance."
   value       = google_compute_network.bot.name
 }
+
+output "ci_deploy_workload_identity_provider" {
+  description = "Full Workload Identity provider name for google-github-actions/auth. Empty when CI deploys are disabled."
+  value       = local.ci_deploy_enabled ? google_iam_workload_identity_pool_provider.github[0].name : ""
+}
+
+output "ci_deploy_service_account" {
+  description = "Service account the CI deploy job impersonates. Empty when CI deploys are disabled."
+  value       = local.ci_deploy_enabled ? google_service_account.ci_deploy[0].email : ""
+}
+
+output "instance_name" {
+  description = "Name of the bot host instance."
+  value       = google_compute_instance.bot.name
+}

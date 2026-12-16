@@ -256,3 +256,21 @@ jobs:
           EOF
 
           gh release edit "$RELEASE_TAG" --title "$RELEASE_TAG" --notes-file "$release_notes_file"
+
+  # Opt-in continuous deployment (ADR 0010). Runs only when the repository
+  # variable CD_DEPLOY_AFTER_RELEASE is "true", and even then waits for the
+  # maintainer's approval on the cloud-vm-production environment, so a release
+  # never reaches production unattended. Rejecting the approval leaves the
+  # release published and production unchanged.
+  deploy:
+    name: Deploy to production (after approval)
+    needs: [publish-bot-image, github-release]
+    if: ${{ vars.CD_DEPLOY_AFTER_RELEASE == 'true' }}
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
+    uses: ./.github/workflows/deploy-vm.yml
+    with:
+      release_tag: ${{ needs.publish-bot-image.outputs.version }}
+    secrets: inherit
