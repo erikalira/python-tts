@@ -134,12 +134,31 @@ jobs:
 
       - name: Authenticate to Google Cloud (keyless)
         if: ${{ env.DRY_RUN != 'true' }}
-        uses: google-github-actions/auth@v3
-        with:
-          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
-          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
-          create_credentials_file: true
-          cleanup_credentials: true
+        env:
+          WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          DEPLOY_SA: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+        run: |
+          set -euo pipefail
+          # Workload Identity Federation with the runner's own gcloud, so no
+          # third-party action handles the credential. The credential file
+          # holds no secret of its own: it tells gcloud to fetch this job's
+          # short-lived GitHub OIDC token (audience = the provider) and
+          # exchange it for the deploy service account's token.
+          gcloud_dir="${RUNNER_TEMP}/ci-deploy-gcloud"
+          install -d -m 700 "${gcloud_dir}"
+          export CLOUDSDK_CONFIG="${gcloud_dir}/config"
+          gcloud iam workload-identity-pools create-cred-config "${WIF_PROVIDER}" \
+            --service-account="${DEPLOY_SA}" \
+            --credential-source-url="${ACTIONS_ID_TOKEN_REQUEST_URL}&audience=https://iam.googleapis.com/${WIF_PROVIDER}" \
+            --credential-source-headers="Authorization=Bearer ${ACTIONS_ID_TOKEN_REQUEST_TOKEN}" \
+            --credential-source-type=json \
+            --credential-source-field-name=value \
+            --output-file="${gcloud_dir}/credentials.json" \
+            --quiet
+          gcloud auth login --cred-file="${gcloud_dir}/credentials.json" --quiet
+          gcloud config set project "${GCP_PROJECT}" --quiet
+          # Later steps, and the ssh ProxyCommand, use this isolated config.
+          echo "CLOUDSDK_CONFIG=${CLOUDSDK_CONFIG}" >> "$GITHUB_ENV"
 
       - name: Prepare SSH through IAP
         if: ${{ env.DRY_RUN != 'true' }}
@@ -213,4 +232,4 @@ jobs:
 
       - name: Remove deployment credentials
         if: always()
-        run: rm -rf "${RUNNER_TEMP}/ci-deploy-ssh"
+        run: rm -rf "${RUNNER_TEMP}/ci-deploy-ssh" "${RUNNER_TEMP}/ci-deploy-gcloud"

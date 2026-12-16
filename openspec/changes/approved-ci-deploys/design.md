@@ -23,9 +23,17 @@ See ADR 0010 for the decision record and alternatives. Implementation notes:
   `CD_DEPLOY_AFTER_RELEASE=true`; the deploy job fails with a setup pointer when
   variables or the secret are missing.
 
+- **No third-party auth action**: `gcloud iam workload-identity-pools
+  create-cred-config` builds a URL-sourced credential that fetches the job's
+  OIDC token (audience `https://iam.googleapis.com/<provider>`) and
+  impersonates the service account; `CLOUDSDK_CONFIG` is a temp dir removed at
+  the end (Codacy flagged the unpinned action).
+
 ## Risks
 
-- `google-github-actions/auth@v3` is referenced by tag; pin to a SHA.
+- Attribute mappings must read only claims present in every GitHub token;
+  `job_workflow_ref` exists only inside reusable workflows, so it was dropped
+  (Codex review). The live provider needs one `tofu apply` for this.
 - The provider schema could not be validated in the authoring session (the
   OpenTofu registry was unreachable); the Infrastructure workflow validates it.
 - End-to-end behavior (IAP tunnel, guest attributes format, sudo on the host)

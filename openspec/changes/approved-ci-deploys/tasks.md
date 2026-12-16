@@ -10,9 +10,10 @@
 
 - [x] 2.1 Gate tests (accepted requests, injection and malformed requests refused, audit)
 - [x] 2.2 shellcheck, actionlint, `tofu fmt`
-- [ ] 2.3 `tofu validate` with the provider (Infrastructure workflow on the PR)
-- [ ] 2.4 Pin `google-github-actions/auth` to a commit SHA
-- [ ] 2.5 Maintainer: `tofu apply` + `setup-ci-deploy.sh --enable-cd` on the PC
+- [x] 2.3 `tofu validate` with the provider (Infrastructure workflow on the PR)
+- [x] 2.4 Remove the third-party auth action (gcloud cred-config instead); drop the `job_workflow_ref` mapping
+- [x] 2.5 Maintainer: `tofu apply` + `setup-ci-deploy.sh --enable-cd` on the PC
+- [ ] 2.5b Maintainer: `tofu apply` once more to update the provider mapping (2.4)
 - [ ] 2.6 First real run: dry run, deploy of the current version, rollback
 
 ## 3. Review

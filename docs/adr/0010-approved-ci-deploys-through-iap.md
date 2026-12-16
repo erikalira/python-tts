@@ -32,7 +32,7 @@ only `35.235.240.0/20`.
 3. **Google access is keyless.** Workload Identity Federation exchanges the
    job's OIDC token for a short-lived token of a dedicated service account. The
    provider accepts only this repository (by numeric id) and only jobs in the
-   protected environment. The service account holds two roles on the one
+   protected environment, and maps only claims present in every token. The service account holds two roles on the one
    instance: `iap.tunnelResourceAccessor` and `compute.viewer`.
 4. **The deploy key can only deploy.** A dedicated `ci-deploy` host account
    has no password, no docker group and no sudo beyond one rule (run
@@ -66,8 +66,9 @@ only `35.235.240.0/20`.
 - One-time setup runs on the maintainer's machine: `tofu apply` with
   `ci_deploy_github_repository_id`, then `scripts/deploy/setup-ci-deploy.sh`.
   Rerunning the script rotates the key; `--revoke` removes access.
-- `google-github-actions/auth` is a new third-party action in the deploy path.
-  It should be pinned to a commit SHA like the other sensitive actions.
+- No third-party action handles Google credentials: the job uses the runner's
+  own `gcloud` (`workload-identity-pools create-cred-config` and
+  `auth login --cred-file`) with an isolated `CLOUDSDK_CONFIG` removed at the end.
 - The OCI target (no IAP) has no CI deploy path.
 
 ## Revisit when

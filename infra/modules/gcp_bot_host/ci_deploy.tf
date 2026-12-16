@@ -60,13 +60,15 @@ resource "google_iam_workload_identity_pool_provider" "github" {
   workload_identity_pool_provider_id = "github-actions"
   display_name                       = "GitHub Actions"
 
+  # Only claims present in every GitHub OIDC token: a mapping that reads an
+  # absent claim (job_workflow_ref exists only inside reusable workflows) makes
+  # the token exchange fail.
   attribute_mapping = {
     "google.subject"          = "assertion.sub"
     "attribute.repository_id" = "assertion.repository_id"
     "attribute.repository"    = "assertion.repository"
     "attribute.environment"   = "assertion.environment"
     "attribute.ref"           = "assertion.ref"
-    "attribute.workflow_ref"  = "assertion.job_workflow_ref"
   }
 
   # Evaluated on every token exchange: other repositories, forks and jobs
