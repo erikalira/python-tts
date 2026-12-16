@@ -2,7 +2,9 @@
 
 ## Status
 
-Accepted, 2026-11-28, by the maintainer. Records the access path verified
+Accepted, 2026-11-28, by the maintainer. Decision 2 (local-only deploys) is
+superseded by [ADR 0010](0010-approved-ci-deploys-through-iap.md); decision 1
+stands. Records the access path verified
 during the v1.4.0 deploy and the deploy-flow handoff
 (`docs/plans/deploy-flow-handoff.md`).
 

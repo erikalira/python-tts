@@ -1,32 +1,45 @@
 name: Deploy Cloud VM
 
-# Deployment is a separate operation from release. This workflow never builds
-# an image: it deploys an already released, signed, multi-arch GHCR tag onto
-# the OCI Ampere A1 host. Rolling back is the same workflow with an earlier tag.
+# Deploys an already released, signed, multi-arch GHCR tag onto the GCP bot
+# host, or rolls back to the version recorded before the last deploy. It never
+# builds an image. See ADR 0010.
+#
+# Security model:
+# - The job runs in the `cloud-vm-production` environment, which requires the
+#   maintainer's approval (approvable from the GitHub mobile app).
+# - Google access is keyless: GitHub's OIDC token is exchanged through Workload
+#   Identity Federation for a short-lived token of a service account that can
+#   only open an IAP tunnel to this one instance and read it.
+# - The firewall still admits port 22 only from Google's IAP range.
+# - The SSH key in VM_CI_DEPLOY_SSH_KEY is bound on the host to a forced command
+#   (scripts/deploy/vm-ci-deploy-gate.sh): it can deploy a tag, roll back, or
+#   read /health, and nothing else.
+# - The host key is pinned from the instance's guest attributes, read through
+#   the authenticated Compute API, with StrictHostKeyChecking=yes.
 on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Released semantic tag to deploy, for example v1.2.3"
+        description: "Released tag to deploy (e.g. v1.2.3), or 'rollback' for the previous version"
         required: true
         type: string
-      target_arch:
-        description: "Architecture of the deployment host: amd64 for GCP e2-micro, arm64 for OCI Ampere A1"
-        required: true
-        default: amd64
-        type: choice
-        options:
-          - arm64
-          - amd64
       dry_run:
-        description: "Validate the release tag and manifest without touching the host"
+        description: "Only validate the tag and its image; do not touch the host"
         required: true
         default: false
         type: boolean
+  workflow_call:
+    inputs:
+      release_tag:
+        description: "Released tag to deploy"
+        required: true
+        type: string
+    secrets:
+      VM_CI_DEPLOY_SSH_KEY:
+        required: false
 
 permissions:
   contents: read
-  packages: read
 
 concurrency:
   # Never let two deploys race for the same single-node host.
@@ -37,154 +50,167 @@ jobs:
   deploy:
     name: Deploy Release To Cloud VM
     runs-on: ubuntu-latest
-    environment: cloud-vm-production
+    environment:
+      name: cloud-vm-production
+    permissions:
+      contents: read
+      packages: read
+      # Lets the job request the OIDC token exchanged with Google.
+      id-token: write
+    env:
+      RELEASE_TAG: ${{ inputs.release_tag }}
+      DRY_RUN: ${{ inputs.dry_run && 'true' || 'false' }}
+      TARGET_ARCH: ${{ vars.VM_TARGET_ARCH || 'amd64' }}
+      GCP_PROJECT: ${{ vars.GCP_PROJECT }}
+      GCP_ZONE: ${{ vars.GCP_ZONE }}
+      GCP_INSTANCE: ${{ vars.GCP_INSTANCE }}
+      DEPLOY_USER: ${{ vars.VM_CI_DEPLOY_USER || 'ci-deploy' }}
     steps:
-      - name: Validate release tag format
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+      - name: Validate request
+        id: request
         run: |
           set -euo pipefail
+
+          if [ "${RELEASE_TAG}" = "rollback" ]; then
+            echo "action=rollback" >> "$GITHUB_OUTPUT"
+            echo "Rollback to the previously recorded version requested."
+            exit 0
+          fi
 
           if ! printf '%s' "${RELEASE_TAG}" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
-            echo "::error::'${RELEASE_TAG}' is not a semantic release tag such as v1.2.3."
+            echo "::error::'${RELEASE_TAG}' is neither a semantic release tag such as v1.2.3 nor 'rollback'."
             exit 1
           fi
+          echo "action=deploy" >> "$GITHUB_OUTPUT"
 
-          if [ "${RELEASE_TAG}" = "latest" ]; then
-            echo "::error::Mutable tags are not deployable."
-            exit 1
-          fi
-
-          echo "Release tag ${RELEASE_TAG} accepted."
-
-      - name: Resolve image name and registry tag
-        id: image
+      - name: Verify the released image supports the host architecture
+        if: ${{ steps.request.outputs.action == 'deploy' }}
         env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
+
           owner="${GITHUB_REPOSITORY_OWNER,,}"
-          echo "image_name=ghcr.io/${owner}/tts-hotkey-windows-bot" >> "$GITHUB_OUTPUT"
+          # The Release workflow publishes semver tags without the leading "v".
+          image="ghcr.io/${owner}/tts-hotkey-windows-bot:${RELEASE_TAG#v}"
 
-          # The release workflow publishes through docker/metadata-action with
-          # type=semver,pattern={{version}}, which strips the leading "v".
-          # Operators pass the git tag, so resolve it to the published tag here.
-          echo "registry_tag=${RELEASE_TAG#v}" >> "$GITHUB_OUTPUT"
-
-      - name: Log in to GHCR
-        uses: docker/login-action@4907a6ddec9925e35a0a9e82d7399ccc52663121 # v4
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Verify the release manifest supports the target architecture
-        env:
-          TARGET_IMAGE: ${{ steps.image.outputs.image_name }}:${{ steps.image.outputs.registry_tag }}
-          TARGET_ARCH: ${{ inputs.target_arch }}
-        run: |
-          set -euo pipefail
-
-          if ! manifest="$(docker manifest inspect "${TARGET_IMAGE}" 2>&1)"; then
-            echo "::error::Release image not found: ${TARGET_IMAGE}"
+          echo "${GH_TOKEN}" | docker login ghcr.io -u "${GITHUB_ACTOR}" --password-stdin >/dev/null
+          if ! manifest="$(docker manifest inspect "${image}" 2>&1)"; then
+            echo "::error::Release image not found: ${image}. Did the Release workflow for ${RELEASE_TAG} finish?"
             exit 1
           fi
+          docker logout ghcr.io >/dev/null
 
-          # Deploying a tag without an entry for the host's architecture would
-          # fail on the instance instead of here.
           if ! printf '%s' "${manifest}" | jq -e --arg arch "${TARGET_ARCH}" \
             '[.manifests[]? | select(.platform.os == "linux" and .platform.architecture == $arch)] | length > 0' \
             >/dev/null; then
-            echo "::error::${TARGET_IMAGE} has no linux/${TARGET_ARCH} manifest entry."
-            printf '%s\n' "${manifest}"
+            echo "::error::${image} has no linux/${TARGET_ARCH} manifest entry."
             exit 1
           fi
-
-          echo "Confirmed linux/${TARGET_ARCH} support for ${TARGET_IMAGE}."
+          echo "Confirmed linux/${TARGET_ARCH} support for ${image}."
 
       - name: Report dry run
-        if: ${{ inputs.dry_run }}
-        env:
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          TARGET_ARCH: ${{ inputs.target_arch }}
+        if: ${{ env.DRY_RUN == 'true' }}
         run: |
-          echo "Dry run: ${RELEASE_TAG} is a valid ${TARGET_ARCH} release. The host was not modified."
+          echo "Dry run: '${RELEASE_TAG}' is deployable. The host was not modified."
 
-      - name: Configure SSH access
-        if: ${{ !inputs.dry_run }}
+      - name: Check deploy configuration
+        if: ${{ env.DRY_RUN != 'true' }}
         env:
-          DEPLOY_SSH_KEY: ${{ secrets.VM_DEPLOY_SSH_KEY }}
-          DEPLOY_KNOWN_HOSTS: ${{ secrets.VM_DEPLOY_KNOWN_HOSTS }}
+          WIF_PROVIDER: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          DEPLOY_SA: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          HAS_KEY: ${{ secrets.VM_CI_DEPLOY_SSH_KEY != '' }}
         run: |
           set -euo pipefail
-
-          if [ -z "${DEPLOY_SSH_KEY}" ] || [ -z "${DEPLOY_KNOWN_HOSTS}" ]; then
-            echo "::error::VM_DEPLOY_SSH_KEY and VM_DEPLOY_KNOWN_HOSTS must both be configured."
+          missing=()
+          for name in GCP_PROJECT GCP_ZONE GCP_INSTANCE WIF_PROVIDER DEPLOY_SA; do
+            [ -n "${!name}" ] || missing+=("${name}")
+          done
+          [ "${HAS_KEY}" = "true" ] || missing+=("VM_CI_DEPLOY_SSH_KEY")
+          if [ "${#missing[@]}" -gt 0 ]; then
+            echo "::error::CI deploy is not configured (missing: ${missing[*]}). Run scripts/deploy/setup-ci-deploy.sh once; see docs/deploy/SMALL_CLOUD_VM_DEPLOY.md#deploy-from-github."
             exit 1
           fi
 
-          mkdir -p ~/.ssh
-          chmod 700 ~/.ssh
+      - name: Authenticate to Google Cloud (keyless)
+        if: ${{ env.DRY_RUN != 'true' }}
+        uses: google-github-actions/auth@v3
+        with:
+          workload_identity_provider: ${{ vars.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ vars.GCP_DEPLOY_SERVICE_ACCOUNT }}
+          create_credentials_file: true
+          cleanup_credentials: true
 
-          printf '%s\n' "${DEPLOY_SSH_KEY}" > ~/.ssh/vm_deploy_key
-          chmod 600 ~/.ssh/vm_deploy_key
-
-          # Pinned host keys. StrictHostKeyChecking stays enabled so a
-          # substituted host cannot receive this deployment.
-          printf '%s\n' "${DEPLOY_KNOWN_HOSTS}" > ~/.ssh/known_hosts
-          chmod 600 ~/.ssh/known_hosts
-
-      - name: Deploy release on the cloud VM host
-        if: ${{ !inputs.dry_run }}
+      - name: Prepare SSH through IAP
+        if: ${{ env.DRY_RUN != 'true' }}
         env:
-          DEPLOY_HOST: ${{ secrets.VM_DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.VM_DEPLOY_USER }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
-          APP_DIR: ${{ vars.VM_APP_DIR || '/opt/python-tts' }}
+          DEPLOY_SSH_KEY: ${{ secrets.VM_CI_DEPLOY_SSH_KEY }}
         run: |
           set -euo pipefail
 
-          if [ -z "${DEPLOY_HOST}" ] || [ -z "${DEPLOY_USER}" ]; then
-            echo "::error::VM_DEPLOY_HOST and VM_DEPLOY_USER must both be configured."
+          ssh_dir="${RUNNER_TEMP}/ci-deploy-ssh"
+          install -d -m 700 "${ssh_dir}"
+          printf '%s\n' "${DEPLOY_SSH_KEY}" > "${ssh_dir}/key"
+          chmod 600 "${ssh_dir}/key"
+
+          # Pin the host key published by the guest agent. It is read through
+          # the authenticated Compute API, not from the network path, so a
+          # substituted host cannot receive this connection.
+          gcloud compute instances get-guest-attributes "${GCP_INSTANCE}" \
+            --zone "${GCP_ZONE}" --project "${GCP_PROJECT}" \
+            --query-path=hostkeys/ --format='value(key,value)' \
+            | awk -v host="${GCP_INSTANCE}" 'NF == 2 { print host, $1, $2 }' \
+            > "${ssh_dir}/known_hosts"
+          if [ ! -s "${ssh_dir}/known_hosts" ]; then
+            echo "::error::The instance publishes no SSH host keys (guest attributes). Check enable-guest-attributes on ${GCP_INSTANCE}."
             exit 1
           fi
 
-          # The remote script owns pull, version recording, restart, and
-          # health validation. Application secrets already live on the host and
-          # are never transmitted by this workflow.
-          ssh -o StrictHostKeyChecking=yes \
-              -o IdentitiesOnly=yes \
-              -i ~/.ssh/vm_deploy_key \
-              "${DEPLOY_USER}@${DEPLOY_HOST}" \
-              "${APP_DIR}/scripts/vm-deploy.sh '${RELEASE_TAG}'"
+          cat > "${ssh_dir}/config" <<EOF
+          Host ${GCP_INSTANCE}
+            User ${DEPLOY_USER}
+            IdentityFile ${ssh_dir}/key
+            IdentitiesOnly yes
+            UserKnownHostsFile ${ssh_dir}/known_hosts
+            StrictHostKeyChecking yes
+            HostKeyAlias ${GCP_INSTANCE}
+            BatchMode yes
+            ConnectTimeout 30
+            ServerAliveInterval 15
+            ProxyCommand gcloud compute start-iap-tunnel ${GCP_INSTANCE} 22 --listen-on-stdin --zone ${GCP_ZONE} --project ${GCP_PROJECT} --verbosity=warning
+          EOF
+          echo "SSH_CONFIG=${ssh_dir}/config" >> "$GITHUB_ENV"
 
-      - name: Report deployed version
-        if: ${{ !inputs.dry_run }}
+      - name: Deploy on the host
+        if: ${{ env.DRY_RUN != 'true' }}
         env:
-          DEPLOY_HOST: ${{ secrets.VM_DEPLOY_HOST }}
-          DEPLOY_USER: ${{ secrets.VM_DEPLOY_USER }}
-          RELEASE_TAG: ${{ inputs.release_tag }}
+          ACTION: ${{ steps.request.outputs.action }}
         run: |
           set -euo pipefail
+          # The host's forced command accepts only these requests; anything
+          # else is refused there regardless of what this step sends.
+          if [ "${ACTION}" = "rollback" ]; then
+            request="rollback"
+          else
+            request="deploy ${RELEASE_TAG}"
+          fi
+          ssh -F "${SSH_CONFIG}" "${GCP_INSTANCE}" "${request}"
 
-          # /version and /health come from the running container, so this
-          # confirms what is actually serving rather than what was requested.
-          deployed="$(ssh -o StrictHostKeyChecking=yes \
-              -o IdentitiesOnly=yes \
-              -i ~/.ssh/vm_deploy_key \
-              "${DEPLOY_USER}@${DEPLOY_HOST}" \
-              "curl --fail --silent --max-time 10 http://127.0.0.1:10000/health")"
-
+      - name: Report health
+        if: ${{ env.DRY_RUN != 'true' }}
+        run: |
+          set -euo pipefail
+          # /health comes from the running container, so this confirms what is
+          # actually serving rather than what was requested.
+          health="$(ssh -F "${SSH_CONFIG}" "${GCP_INSTANCE}" health)"
           {
             echo "### Cloud VM deployment"
             echo ""
-            echo "- Requested tag: \`${RELEASE_TAG}\`"
-            echo "- Health response: \`${deployed}\`"
+            echo "- Request: \`${RELEASE_TAG}\`"
+            echo "- Health response: \`${health}\`"
           } >> "$GITHUB_STEP_SUMMARY"
-
-          echo "Deployed ${RELEASE_TAG}; health reported: ${deployed}"
+          echo "Health: ${health}"
 
       - name: Remove deployment credentials
         if: always()
-        run: |
-          rm -f ~/.ssh/vm_deploy_key
+        run: rm -rf "${RUNNER_TEMP}/ci-deploy-ssh"

@@ -52,6 +52,13 @@ public_hostname     = ""
 # SSH tunnel. 0.0.0.0/0 is rejected by variable validation.
 bot_http_allowed_cidrs = []
 
+# --- CI deploys (ADR 0010) ---------------------------------------------------
+# Numeric id of the GitHub repository allowed to deploy through Workload
+# Identity Federation: `gh api repos/OWNER/REPO --jq .id`. Leave empty to keep
+# deploys manual-only; nothing is created then.
+ci_deploy_github_repository_id = ""
+ci_deploy_github_environment   = "cloud-vm-production"
+
 # --- Tagging ----------------------------------------------------------------
 name_prefix = "python-tts"
 

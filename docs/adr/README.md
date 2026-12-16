@@ -18,4 +18,5 @@ observability, or operating model.
 - [0007-argocd-gitops-deployments.md](0007-argocd-gitops-deployments.md)
 - [0008-oci-ampere-a1-deployment-target.md](0008-oci-ampere-a1-deployment-target.md)
 - [0009-iap-only-ssh-and-local-deploys.md](0009-iap-only-ssh-and-local-deploys.md)
+- [0010-approved-ci-deploys-through-iap.md](0010-approved-ci-deploys-through-iap.md)
 

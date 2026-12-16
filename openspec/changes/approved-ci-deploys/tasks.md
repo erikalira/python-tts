@@ -1,0 +1,20 @@
+## 1. Implementation
+
+- [x] 1.1 OpenTofu: WIF pool/provider (repository id + environment condition), service account, instance-scoped IAP and viewer roles, outputs
+- [x] 1.2 `vm-ci-deploy-gate.sh` forced command and `setup-ci-deploy.sh` (install, rotate, revoke, GitHub environment)
+- [x] 1.3 `Deploy Cloud VM` rewritten for keyless IAP, dispatch and reusable call
+- [x] 1.4 `Cut Release` workflow; opt-in deploy job in `Release`
+- [x] 1.5 ADR 0010, deploy guide, AGENTS.md, ADR index
+
+## 2. Validation
+
+- [x] 2.1 Gate tests (accepted requests, injection and malformed requests refused, audit)
+- [x] 2.2 shellcheck, actionlint, `tofu fmt`
+- [ ] 2.3 `tofu validate` with the provider (Infrastructure workflow on the PR)
+- [ ] 2.4 Pin `google-github-actions/auth` to a commit SHA
+- [ ] 2.5 Maintainer: `tofu apply` + `setup-ci-deploy.sh --enable-cd` on the PC
+- [ ] 2.6 First real run: dry run, deploy of the current version, rollback
+
+## 3. Review
+
+- [ ] 3.1 Security review of the identity condition, IAM scope, gate and sudoers rule before enabling CD

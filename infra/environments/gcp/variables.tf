@@ -96,3 +96,15 @@ variable "labels" {
   type        = map(string)
   default     = {}
 }
+
+variable "ci_deploy_github_repository_id" {
+  description = "Numeric GitHub repository id allowed to deploy from CI (`gh api repos/OWNER/REPO --jq .id`). Empty keeps deploys manual-only."
+  type        = string
+  default     = ""
+}
+
+variable "ci_deploy_github_environment" {
+  description = "Protected GitHub environment whose jobs may deploy."
+  type        = string
+  default     = "cloud-vm-production"
+}

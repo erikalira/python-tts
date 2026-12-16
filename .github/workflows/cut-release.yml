@@ -1,0 +1,118 @@
+name: Cut Release
+
+# Creates the release tag from main and starts the Release workflow, so a
+# version can be released from the GitHub mobile app (Actions -> Cut Release ->
+# Run workflow). It is the CI counterpart of scripts/deploy/release.sh's tagging
+# step and enforces the same rules:
+#
+# - only from main, at the commit main points to when the run starts;
+# - the requested version must equal src/__version__.py (bump it in a PR first);
+# - the tag must not exist yet; tags are never moved or reused;
+# - the Tests workflow must have succeeded on that commit.
+#
+# It does not deploy. The Release workflow publishes the image; production is
+# updated only by the approval-gated deploy job (see deploy-vm.yml, ADR 0010).
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "Version to release, without 'v' (must equal src/__version__.py), e.g. 1.5.0"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cut-release
+  cancel-in-progress: false
+
+jobs:
+  tag:
+    name: Tag and start release
+    runs-on: ubuntu-latest
+    permissions:
+      # Push the tag.
+      contents: write
+      # Dispatch the Release workflow: a tag pushed with GITHUB_TOKEN does not
+      # trigger push workflows on its own.
+      actions: write
+      # Read the Tests workflow result for the commit.
+      checks: read
+    env:
+      VERSION: ${{ inputs.version }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - name: Require main
+        run: |
+          if [ "${GITHUB_REF}" != "refs/heads/main" ]; then
+            echo "::error::Run this workflow on main (selected: ${GITHUB_REF})."
+            exit 1
+          fi
+
+      - name: Checkout main
+        uses: actions/checkout@v6
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+
+      - name: Validate version and tag
+        id: check
+        run: |
+          set -euo pipefail
+
+          if ! printf '%s' "${VERSION}" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'; then
+            echo "::error::'${VERSION}' is not a semantic version such as 1.5.0 (no leading v)."
+            exit 1
+          fi
+          tag="v${VERSION}"
+
+          file_version="$(sed -nE 's/^__version__[[:space:]]*=[[:space:]]*"([^"]+)".*/\1/p' src/__version__.py)"
+          if [ "${file_version}" != "${VERSION}" ]; then
+            echo "::error::src/__version__.py on main is '${file_version}', not '${VERSION}'. Bump it in a pull request first."
+            exit 1
+          fi
+
+          if git ls-remote --exit-code --tags origin "refs/tags/${tag}" >/dev/null 2>&1; then
+            echo "::error::Tag ${tag} already exists. Released tags are never moved; bump the version instead."
+            exit 1
+          fi
+
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Require green tests on this commit
+        run: |
+          set -euo pipefail
+          # Check runs of the Tests workflow (test.yml) on this exact commit.
+          conclusions="$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/test.yml/runs?head_sha=${GITHUB_SHA}&per_page=20" \
+            --jq '[.workflow_runs[] | select(.status == "completed") | .conclusion] | join(",")')"
+          case ",${conclusions}," in
+            *,success,*) echo "Tests passed on ${GITHUB_SHA}." ;;
+            *)
+              echo "::error::No successful Tests run on ${GITHUB_SHA} (found: '${conclusions:-none}'). Wait for CI on main, then retry."
+              exit 1
+              ;;
+          esac
+
+      - name: Create and push the tag
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          # Lightweight tag on the exact commit validated above, like release.sh.
+          git tag "${TAG}" "${GITHUB_SHA}"
+          git push origin "refs/tags/${TAG}"
+
+      - name: Start the Release workflow
+        env:
+          TAG: ${{ steps.check.outputs.tag }}
+        run: |
+          set -euo pipefail
+          gh workflow run release.yml --repo "${GITHUB_REPOSITORY}" --ref "${TAG}" -f "release_tag=${TAG}"
+          {
+            echo "### Release ${TAG} started"
+            echo ""
+            echo "- Commit: \`${GITHUB_SHA}\`"
+            echo "- Follow it under Actions -> Release."
+            echo "- If CD is enabled, approve the production deploy when it asks."
+          } >> "$GITHUB_STEP_SUMMARY"
