@@ -51,6 +51,7 @@ from src.infrastructure.rate_limiting import InMemoryRateLimiter
 from src.infrastructure.runtime_observability import InMemoryBotRuntimeTelemetry
 from src.infrastructure.tts.audio_cleanup import FileAudioCleanup
 from src.infrastructure.tts.engines import FishAudioSettings, RoutedTTSEngine
+from src.infrastructure.tts.fish_audio_voice_directory import FishAudioVoiceDirectory
 from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
 from src.infrastructure.twitch import TwitchStreamStatusProvider
 from src.presentation.discord_command_handlers import StreamCommandUseCases
@@ -102,7 +103,12 @@ class Container:
         )
         self.audio_queue: Any = self._build_audio_queue(config)
         self.audio_cleanup = FileAudioCleanup()
-        self.tts_engine = RoutedTTSEngine(fish_audio=self._build_fish_audio_settings(config))
+        fish_audio_settings = self._build_fish_audio_settings(config)
+        self.tts_engine = RoutedTTSEngine(fish_audio=fish_audio_settings)
+        # Suggests public fish.audio voices in the `voice` autocomplete. Only
+        # wired with a key: the listing endpoint is authenticated, and without
+        # the engine a suggested voice could not be spoken anyway.
+        self.community_voices = FishAudioVoiceDirectory(fish_audio_settings) if fish_audio_settings else None
         self.tts_catalog = RuntimeTTSCatalog()
         self.runtime_telemetry = InMemoryBotRuntimeTelemetry()
         self.rate_limiter = InMemoryRateLimiter()
@@ -180,6 +186,7 @@ class Container:
             rate_limit_max_requests=config.rate_limit_max_requests,
             rate_limit_window_seconds=config.rate_limit_window_seconds,
             stream_use_cases=stream_use_cases,
+            community_voices=self.community_voices,
         )
 
         self._log_voice_runtime_status()

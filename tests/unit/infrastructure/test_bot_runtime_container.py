@@ -124,12 +124,25 @@ class TestContainerWiring:
 
         assert container.tts_engine._fish_audio == FishAudioSettings(api_key="fish-key", model="s2.1-pro")
 
+    def test_fish_key_wires_community_voice_suggestions_into_commands(self, tmp_path):
+        from src.bot_runtime.settings import Config
+        from src.infrastructure.tts.fish_audio_voice_directory import FishAudioVoiceDirectory
+
+        container = Container(Config(env_file=_write_env(tmp_path, ["FISH_AUDIO=fish-key"])))
+
+        assert isinstance(container.community_voices, FishAudioVoiceDirectory)
+        assert container.discord_commands._community_voices is container.community_voices
+        assert container.discord_commands._config_handler._community_voices is container.community_voices
+        assert container.discord_commands._server_config_handler._community_voices is container.community_voices
+
     def test_no_fish_settings_when_no_key_is_configured(self, tmp_path):
         from src.bot_runtime.settings import Config
 
         container = Container(Config(env_file=_write_env(tmp_path)))
 
         assert container.tts_engine._fish_audio is None
+        assert container.community_voices is None
+        assert container.discord_commands._community_voices.is_available is False
 
     def test_container_warns_about_third_party_retention(self, tmp_path, caplog):
         """An operator must not be able to enable this engine silently."""

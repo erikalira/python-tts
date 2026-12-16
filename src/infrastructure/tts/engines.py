@@ -216,7 +216,7 @@ class FishAudioError(RuntimeError):
 
 
 class FishAudioEngine(ITTSEngine):
-    """Fish Audio HTTP TTS engine (s2.1-pro family).
+    """Fish Audio HTTP TTS engine (S3 Pro family).
 
     The voice is supplied by the user as a ``reference_id`` carried in
     ``TTSConfig.voice_id``; this engine owns no voice catalog and does not check

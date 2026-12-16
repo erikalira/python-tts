@@ -70,7 +70,7 @@ configuration time and surface later as a synthesis error.
 The API key SHALL be read from the `FISH_AUDIO` environment variable and SHALL
 NOT appear in logs, error messages, Discord responses, or persisted
 configuration. The model identifier SHALL be read from `FISH_AUDIO_MODEL`,
-defaulting to `s2.1-pro-free`, and SHALL always be sent as the `model` request
+defaulting to `s3-pro-free` (formerly `s2.1-pro-free`; see `add-fish-audio-voice-discovery`), and SHALL always be sent as the `model` request
 header. The model identifier SHALL NOT be hardcoded at any call site.
 
 #### Scenario: Engine selected without a configured key
@@ -86,7 +86,7 @@ header. The model identifier SHALL NOT be hardcoded at any call site.
 #### Scenario: Model header always present
 - **WHEN** the engine issues any synthesis request
 - **THEN** the request SHALL carry a `model` header holding the configured value
-- **AND** the value SHALL default to `s2.1-pro-free` when `FISH_AUDIO_MODEL` is unset
+- **AND** the value SHALL default to `s3-pro-free` when `FISH_AUDIO_MODEL` is unset
 
 #### Scenario: Credential never disclosed
 - **WHEN** any Fish Audio request fails for any reason

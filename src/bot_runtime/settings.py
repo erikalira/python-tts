@@ -140,9 +140,10 @@ class Config:
         self.config_storage_dir = self._getenv("CONFIG_STORAGE_DIR", "configs")
         self.database_url: str | None = self._getenv("DATABASE_URL")
 
-        # Fish Audio provider settings. The model is configurable because the
-        # free model is only announced through 2026-11-30; when it stops being
-        # served the API answers 402 and an operator switches this value.
+        # Fish Audio provider settings. The model is configurable because free
+        # tiers are renamed and retired (s2.1-pro-free became s3-pro-free on
+        # 2026-12-02); when one stops being served the API answers 402 and an
+        # operator switches this value.
         self.fish_audio_api_key = self._normalized_optional(self._getenv("FISH_AUDIO"))
         self.fish_audio_model = (
             self._getenv("FISH_AUDIO_MODEL", DEFAULT_FISH_AUDIO_MODEL).strip() or DEFAULT_FISH_AUDIO_MODEL

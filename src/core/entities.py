@@ -26,13 +26,14 @@ Single source of truth: the bot's startup validation and the ``/config`` use
 case both read this, so the two cannot drift apart.
 """
 
-DEFAULT_FISH_AUDIO_MODEL = "s2.1-pro-free"
+DEFAULT_FISH_AUDIO_MODEL = "s3-pro-free"
 """Model sent as the Fish Audio ``model`` request header when none is configured.
 
 Lives here rather than in the engine so settings can default it without the
-configuration layer depending on infrastructure. The free model costs neither
-API credit nor platform quota but is announced only through 2026-11-30; omitting
-the header entirely falls back to the paid default, which answers 402.
+configuration layer depending on infrastructure. ``s3-pro-free`` is the free,
+fair-use tier of S3 Pro and replaced ``s2.1-pro-free`` on 2026-12-02 (the old
+name is still routed to it). Omitting the header entirely falls back to the paid
+``s3-pro``, which answers 402 on an account without API credit.
 """
 
 _FISH_AUDIO_REFERENCE_ID_PATTERN = re.compile(r"[0-9a-fA-F]{32}")
