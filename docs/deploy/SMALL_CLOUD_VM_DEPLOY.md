@@ -670,7 +670,7 @@ The design and its threat model are [ADR 0010](../adr/0010-approved-ci-deploys-t
 | Google access | No key: Workload Identity Federation accepts only this repository (numeric id) in that environment, for a service account that can only open an IAP tunnel to the bot instance and read it. |
 | Network | Unchanged: port 22 admits only Google's IAP range. |
 | On the host | The deploy key belongs to `ci-deploy` and is bound to a forced command that accepts `deploy vX.Y.Z`, `rollback` or `health`, logs each request to syslog (`journalctl -t python-tts-ci-deploy`), and refuses everything else. |
-| Host identity | The host key is read from guest attributes through the Compute API and checked strictly. |
+| Host identity | The host key comes from guest attributes (through the Compute API) or from `VM_CI_DEPLOY_KNOWN_HOSTS`, read by `setup-ci-deploy.sh` over your own pinned connection; it is checked strictly. |
 
 ### One-time setup (on your machine)
 
@@ -685,7 +685,8 @@ The design and its threat model are [ADR 0010](../adr/0010-approved-ci-deploys-t
    keep deploys on demand). It installs the `ci-deploy` account and forced
    command on the host through IAP, configures the protected environment, stores
    the fresh deploy key as the environment secret `VM_CI_DEPLOY_SSH_KEY` and the
-   non-secret identifiers as environment variables, and deletes the local key.
+   non-secret identifiers as environment variables, pins the host's SSH public
+   keys in `VM_CI_DEPLOY_KNOWN_HOSTS`, and deletes the local key.
 3. Check it: Actions → Deploy Cloud VM → `release_tag` = the current version,
    `dry_run: true`, then once without dry run.
 
@@ -698,6 +699,7 @@ noted:
 | `GCP_PROJECT`, `GCP_ZONE`, `GCP_INSTANCE` | variables | Where the host is. |
 | `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT` | variables | Identity names from `tofu output ci_deploy_settings`; not credentials. |
 | `VM_CI_DEPLOY_USER` | variable | `ci-deploy`. |
+| `VM_CI_DEPLOY_KNOWN_HOSTS` | variable | The host's SSH public keys (`<type> <base64>` per line), read as root over your admin connection, which is itself pinned. Used with the guest-attribute keys, which an instance that enabled guest attributes after its first boot may never publish. Refresh with `setup-ci-deploy.sh --pin-host-key` after recreating the instance. |
 | `CD_DEPLOY_AFTER_RELEASE` | repository variable | `true` to offer the deploy after every release. |
 | `VM_TARGET_ARCH` | optional variable | `amd64` (default) for this host. |
 

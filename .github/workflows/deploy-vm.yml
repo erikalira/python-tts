@@ -156,14 +156,20 @@ jobs:
             --output-file="${gcloud_dir}/credentials.json" \
             --quiet
           gcloud auth login --cred-file="${gcloud_dir}/credentials.json" --quiet
-          gcloud config set project "${GCP_PROJECT}" --quiet
           # Later steps, and the ssh ProxyCommand, use this isolated config.
-          echo "CLOUDSDK_CONFIG=${CLOUDSDK_CONFIG}" >> "$GITHUB_ENV"
+          # The project comes from the environment rather than `gcloud config
+          # set project`, which looks the project up through the Cloud
+          # Resource Manager API the deploy identity has no use for.
+          {
+            echo "CLOUDSDK_CONFIG=${CLOUDSDK_CONFIG}"
+            echo "CLOUDSDK_CORE_PROJECT=${GCP_PROJECT}"
+          } >> "$GITHUB_ENV"
 
       - name: Prepare SSH through IAP
         if: ${{ env.DRY_RUN != 'true' }}
         env:
           DEPLOY_SSH_KEY: ${{ secrets.VM_CI_DEPLOY_SSH_KEY }}
+          PINNED_HOST_KEYS: ${{ vars.VM_CI_DEPLOY_KNOWN_HOSTS }}
         run: |
           set -euo pipefail
 
@@ -172,18 +178,30 @@ jobs:
           printf '%s\n' "${DEPLOY_SSH_KEY}" > "${ssh_dir}/key"
           chmod 600 "${ssh_dir}/key"
 
-          # Pin the host key published by the guest agent. It is read through
-          # the authenticated Compute API, not from the network path, so a
-          # substituted host cannot receive this connection.
+          # Pin the host key. Two trusted sources, neither of them the network
+          # path, so a substituted host cannot receive this connection:
+          #   - the keys the guest agent publishes in guest attributes, read
+          #     through the authenticated Compute API (often absent on an
+          #     instance that enabled guest attributes after its first boot);
+          #   - VM_CI_DEPLOY_KNOWN_HOSTS, the host's public keys that
+          #     setup-ci-deploy.sh read over the maintainer's pinned admin
+          #     connection ("<type> <base64>" per line).
           gcloud compute instances get-guest-attributes "${GCP_INSTANCE}" \
             --zone "${GCP_ZONE}" --project "${GCP_PROJECT}" \
-            --query-path=hostkeys/ --format='value(key,value)' \
+            --query-path=hostkeys/ --format='value(key,value)' 2>/dev/null \
             | awk -v host="${GCP_INSTANCE}" 'NF == 2 { print host, $1, $2 }' \
-            > "${ssh_dir}/known_hosts"
+            > "${ssh_dir}/known_hosts" || true
+          printf '%s\n' "${PINNED_HOST_KEYS}" \
+            | awk -v host="${GCP_INSTANCE}" '
+                NF >= 2 && $1 ~ /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa)$/ && $2 ~ /^[A-Za-z0-9+\/]+=*$/ {
+                  print host, $1, $2
+                }' \
+            >> "${ssh_dir}/known_hosts"
           if [ ! -s "${ssh_dir}/known_hosts" ]; then
-            echo "::error::The instance publishes no SSH host keys (guest attributes). Check enable-guest-attributes on ${GCP_INSTANCE}."
+            echo "::error::No trusted SSH host key for ${GCP_INSTANCE}: the guest agent publishes none and VM_CI_DEPLOY_KNOWN_HOSTS is not set. Run './scripts/deploy/setup-ci-deploy.sh --pin-host-key' once on your machine."
             exit 1
           fi
+          echo "Pinned $(wc -l < "${ssh_dir}/known_hosts") host key(s) for ${GCP_INSTANCE}."
 
           cat > "${ssh_dir}/config" <<EOF
           Host ${GCP_INSTANCE}

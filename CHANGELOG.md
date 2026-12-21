@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+### Added
+
+- Release and deploy from GitHub, phone included (ADR 0010): `Cut Release`
+  tags the current version once the tests passed on `main` and starts
+  `Release`; `Deploy Cloud VM` deploys a tag or rolls back after the
+  maintainer's approval in the protected `cloud-vm-production` environment.
+  It reaches the host through IAP with a keyless Google identity (Workload
+  Identity Federation) and a deploy key bound to a forced command that only
+  accepts `deploy vX.Y.Z`, `rollback` and `health`. One-time setup:
+  `scripts/deploy/setup-ci-deploy.sh`.
+
+### Fixed
+
+- `Deploy Cloud VM` no longer stops when the instance publishes no SSH host
+  keys in guest attributes: it also accepts the host keys pinned in
+  `VM_CI_DEPLOY_KNOWN_HOSTS`, which `setup-ci-deploy.sh` (or
+  `setup-ci-deploy.sh --pin-host-key` alone) reads over the maintainer's pinned
+  admin connection. Host key checking stays strict. The job also sets the
+  project through `CLOUDSDK_CORE_PROJECT`, removing the Cloud Resource Manager
+  warning.
+
 ## 1.5.0 - 2026-12-15
 
 ### Added
