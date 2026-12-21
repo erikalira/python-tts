@@ -41,13 +41,22 @@ your traffic against the current published limits.
 The Windows, Docker/Postgres, and Render targets remain supported; see
 [DEPLOYMENT_GUIDE.md](DEPLOYMENT_GUIDE.md). The decision behind these targets is
 [ADR 0008](../adr/0008-oci-ampere-a1-deployment-target.md); the move to
-IAP-only access is [ADR 0009](../adr/0009-iap-only-ssh-and-local-deploys.md).
+IAP-only access is [ADR 0009](../adr/0009-iap-only-ssh-and-local-deploys.md);
+approved deploys from GitHub Actions are
+[ADR 0010](../adr/0010-approved-ci-deploys-through-iap.md).
 
 ## Release and deploy
 
-Deploys are manual and run from the maintainer's machine. Nothing deploys on
-push, and the `Deploy Cloud VM` workflow's real-deploy mode is not used (see
-[GitHub Actions](#github-actions)).
+There are two ways to release and deploy, and both end in the same
+`vm-deploy.sh` on the host:
+
+- **From your machine**, with `release.sh` and `deploy-gcp.sh` (below).
+- **From GitHub, including the mobile app**, with the `Cut Release` and
+  `Deploy Cloud VM` workflows, after a one-time setup (see
+  [Deploy from GitHub](#deploy-from-github)).
+
+Nothing deploys on push, and nothing reaches production without your action or
+approval.
 
 Prerequisites on the local machine: `gcloud` authenticated (`gcloud auth login`)
 with a project selected (`gcloud config set project <project-id>`, or
@@ -184,7 +193,16 @@ public IP, ephemeral or not, and your own IP do not matter for deploys.
 
 The scripts authenticate with **your own key**, the one whose public half is
 `ssh_public_key` in OpenTofu (default `~/.ssh/python-tts-gcp`, override with
-`GCP_SSH_KEY_FILE`). They pass it as `--ssh-key-file` and refuse to run if the
+`GCP_SSH_KEY_FILE`).
+
+> **Keep `ssh_public_key` equal to the `.pub` of `GCP_SSH_KEY_FILE`.** The
+> instance accepts only the OpenTofu key (`block-project-ssh-keys`), and every
+> `tofu apply` rewrites `ssh-keys` to it. A key `gcloud` added on its own (a
+> plan line removing `ubuntu:ssh-ed25519 ... <you>@<host>`) is dropped by the
+> next apply, and with it your SSH access. Check with
+> `cat ~/.ssh/python-tts-gcp.pub` before applying.
+
+They pass it as `--ssh-key-file` and refuse to run if the
 private key or its `.pub` is missing: otherwise `gcloud` would generate a
 passphrase-less `~/.ssh/google_compute_engine` and push it into metadata. A key
 without a passphrase works but prints a warning; protect it with
@@ -621,26 +639,77 @@ Not on this host: Postgres, Redis, Grafana, Prometheus, Tempo, Alertmanager, and
 the OTel collector. The bot uses JSON config storage and an in-memory queue so it
 fits in 1 GB (GCP) or 1 OCPU / 6 GB (OCI).
 
-## GitHub Actions
+## Deploy from GitHub
 
-The `Deploy Cloud VM` workflow (`.github/workflows/deploy-vm.yml`) is used only
-in `dry_run: true` mode. It validates that a release tag exists in GHCR for the
-architecture you select: `target_arch` is `amd64` for the GCP host and `arm64`
-for OCI, because a manifest can carry one without the other. Run it before a
-release if you want that check from CI.
+Release and deploy without a computer, from the GitHub mobile app or a browser.
+The design and its threat model are [ADR 0010](../adr/0010-approved-ci-deploys-through-iap.md).
 
-Its real-deploy mode connects over SSH from a GitHub-hosted runner, which the
-IAP-only firewall rejects, and allowlisting GitHub's volatile runner ranges is
-not accepted. The alternatives (a self-hosted runner on the instance, or a
-private network such as Tailscale) each need a `runs-on` change and are not
-planned. If one is ever adopted, the `cloud-vm-production` environment needs the
-secrets `VM_DEPLOY_HOST`, `VM_DEPLOY_USER`, `VM_DEPLOY_SSH_KEY` (a key dedicated
-to deployment) and `VM_DEPLOY_KNOWN_HOSTS`, plus the optional variable
-`VM_APP_DIR` (default `/opt/python-tts`).
+### Daily use
+
+1. **Bump the version** in a pull request (`src/__version__.py` and
+   `CHANGELOG.md`) and merge it.
+2. **Cut the release:** Actions → **Cut Release** → Run workflow on `main`,
+   `version` = the new version without `v` (e.g. `1.6.0`). It checks the version
+   file, that the tag is new and that the Tests workflow passed on that commit,
+   then tags and starts **Release**.
+3. **Approve the deploy:** when Release has published the image, its
+   *Deploy to production* job waits for you ("Review deployments" → approve).
+   GitHub notifies you; approve in the app. Rejecting leaves production as is.
+   This step exists only with `CD_DEPLOY_AFTER_RELEASE=true` (set by
+   `setup-ci-deploy.sh --enable-cd`); otherwise run step 4 yourself.
+4. **Deploy or roll back on demand:** Actions → **Deploy Cloud VM** → Run
+   workflow, `release_tag` = `v1.6.0` (or `rollback`), then approve. Use
+   `dry_run: true` to only check that the image exists for the host.
+
+### What protects production
+
+| Layer | Control |
+|---|---|
+| Who can start it | Only accounts with write access can run workflows. |
+| Approval | The `cloud-vm-production` environment requires you as reviewer and accepts only `main` and `v*` refs. |
+| Google access | No key: Workload Identity Federation accepts only this repository (numeric id) in that environment, for a service account that can only open an IAP tunnel to the bot instance and read it. |
+| Network | Unchanged: port 22 admits only Google's IAP range. |
+| On the host | The deploy key belongs to `ci-deploy` and is bound to a forced command that accepts `deploy vX.Y.Z`, `rollback` or `health`, logs each request to syslog (`journalctl -t python-tts-ci-deploy`), and refuses everything else. |
+| Host identity | The host key is read from guest attributes through the Compute API and checked strictly. |
+
+### One-time setup (on your machine)
+
+1. Confirm `ssh_public_key` in `infra/environments/gcp/terraform.tfvars` is the
+   `.pub` of your `GCP_SSH_KEY_FILE` (see [Access](#access)); otherwise the
+   apply removes your SSH access and step 2 cannot reach the host. In the same
+   file set `ci_deploy_github_repository_id` to the output of
+   `gh api repos/erikalira/python-tts --jq .id`, then `tofu apply`. It creates
+   the identity pool, the provider, the service account and its two
+   instance-scoped roles, and enables the APIs they need.
+2. Run `./scripts/deploy/setup-ci-deploy.sh --enable-cd` (drop `--enable-cd` to
+   keep deploys on demand). It installs the `ci-deploy` account and forced
+   command on the host through IAP, configures the protected environment, stores
+   the fresh deploy key as the environment secret `VM_CI_DEPLOY_SSH_KEY` and the
+   non-secret identifiers as environment variables, and deletes the local key.
+3. Check it: Actions → Deploy Cloud VM → `release_tag` = the current version,
+   `dry_run: true`, then once without dry run.
+
+What ends up in GitHub, all in the `cloud-vm-production` environment unless
+noted:
+
+| Name | Kind | Value |
+|---|---|---|
+| `VM_CI_DEPLOY_SSH_KEY` | secret | Deploy key; only usable through the forced command and an approved job. |
+| `GCP_PROJECT`, `GCP_ZONE`, `GCP_INSTANCE` | variables | Where the host is. |
+| `GCP_WORKLOAD_IDENTITY_PROVIDER`, `GCP_DEPLOY_SERVICE_ACCOUNT` | variables | Identity names from `tofu output ci_deploy_settings`; not credentials. |
+| `VM_CI_DEPLOY_USER` | variable | `ci-deploy`. |
+| `CD_DEPLOY_AFTER_RELEASE` | repository variable | `true` to offer the deploy after every release. |
+| `VM_TARGET_ARCH` | optional variable | `amd64` (default) for this host. |
+
+Rotate the key by running the script again. Remove CI access with
+`--revoke`, and the Google identity by clearing
+`ci_deploy_github_repository_id` and applying.
+
+### Other workflows
 
 The `Rollback Bot Image` workflow expects to run **on** the target host, so it
-needs a self-hosted runner there and is not the documented path;
-`deploy-gcp.sh --rollback` is.
+needs a self-hosted runner there and is not the documented path; use
+`Deploy Cloud VM` with `rollback`, or `deploy-gcp.sh --rollback`.
 
 ## Destroy
 

@@ -32,3 +32,14 @@ output "bot_http_publicly_reachable" {
   description = "Whether the bot HTTP port is directly reachable from any allowlisted CIDR. Expected to be false."
   value       = module.bot_host.bot_http_publicly_reachable
 }
+
+output "ci_deploy_settings" {
+  description = "Values scripts/deploy/setup-ci-deploy.sh stores as GitHub environment variables. Not secrets. Empty strings mean CI deploys are disabled."
+  value = {
+    GCP_PROJECT                    = var.project_id
+    GCP_ZONE                       = var.zone
+    GCP_INSTANCE                   = module.bot_host.instance_name
+    GCP_WORKLOAD_IDENTITY_PROVIDER = module.bot_host.ci_deploy_workload_identity_provider
+    GCP_DEPLOY_SERVICE_ACCOUNT     = module.bot_host.ci_deploy_service_account
+  }
+}

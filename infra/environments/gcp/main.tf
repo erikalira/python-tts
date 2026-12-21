@@ -50,5 +50,8 @@ module "bot_host" {
     admin_user = var.ssh_username
   })
 
+  ci_deploy_github_repository_id = var.ci_deploy_github_repository_id
+  ci_deploy_github_environment   = var.ci_deploy_github_environment
+
   labels = var.labels
 }

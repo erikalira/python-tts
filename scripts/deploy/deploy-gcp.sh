@@ -2,7 +2,8 @@
 #
 # Deploy a released bot image to the GCP e2-micro host.
 #
-# Runs on the maintainer's machine. Deploys stay manual (see ADR 0009 and
+# Runs on the maintainer's machine. The GitHub path is the Deploy Cloud VM
+# workflow (ADR 0010); both run vm-deploy.sh on the host (see ADR 0009 and
 # docs/deploy/SMALL_CLOUD_VM_DEPLOY.md). Production SSH goes through Identity-Aware Proxy: the firewall
 # only admits Google's IAP range on port 22, so a direct `ssh <ip>` times out.
 # This script removes the manual steps around vm-deploy.sh:
