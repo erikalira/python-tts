@@ -22,6 +22,10 @@
   admin connection. Host key checking stays strict. The job also sets the
   project through `CLOUDSDK_CORE_PROJECT`, removing the Cloud Resource Manager
   warning.
+- The CI deploy forced command runs `vm-deploy.sh` from `/` instead of the
+  `ci-deploy` home, which the application owner cannot read: `docker compose`
+  failed there with `stat .: permission denied`. Install it with
+  `setup-ci-deploy.sh` (this also rotates the deploy key).
 
 ## 1.5.0 - 2026-12-15
 

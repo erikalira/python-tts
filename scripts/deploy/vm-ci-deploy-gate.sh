@@ -49,6 +49,11 @@ fi
 read -r action argument <<<"${request}"
 argument="${argument:-}"
 
+# sshd starts here in this account's home, which the application owner cannot
+# read; docker compose stats the working directory and would fail with
+# "stat .: permission denied". Run from / instead.
+cd / || refuse "${request}" "cannot leave the home directory"
+
 case "${action}" in
   deploy)
     [[ "${argument}" =~ ${TAG_PATTERN} ]] \

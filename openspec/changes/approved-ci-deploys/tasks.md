@@ -15,7 +15,9 @@
 - [x] 2.5 Maintainer: `tofu apply` + `setup-ci-deploy.sh --enable-cd` on the PC
 - [x] 2.5b Maintainer: `tofu apply` once more to update the provider mapping (2.4)
 - [x] 2.5c First run stopped at host-key pinning (no `hostkeys/` guest attributes): add the `VM_CI_DEPLOY_KNOWN_HOSTS` fallback and `setup-ci-deploy.sh --pin-host-key`; set the project through `CLOUDSDK_CORE_PROJECT`
-- [ ] 2.5d Maintainer: `setup-ci-deploy.sh --pin-host-key` on the PC
+- [x] 2.5d Maintainer: `setup-ci-deploy.sh --pin-host-key` on the PC
+- [x] 2.5e Second run reached the host and stopped in `docker compose` (`stat .: permission denied`, cwd = the `ci-deploy` home): the gate now runs from `/`
+- [ ] 2.5f Maintainer: `setup-ci-deploy.sh` on the PC to install the updated gate
 - [ ] 2.6 First real run: dry run, deploy of the current version, rollback
 
 ## 3. Review
