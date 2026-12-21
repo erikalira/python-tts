@@ -40,8 +40,13 @@ only `35.235.240.0/20`.
    command, `vm-ci-deploy-gate.sh`, that accepts `deploy vX.Y.Z`, `rollback`
    and `health` and refuses anything else. `authorized_keys` is root-owned.
 5. **Host keys stay pinned.** CI reads the instance's host keys from guest
-   attributes through the authenticated Compute API and connects with
-   `StrictHostKeyChecking=yes`.
+   attributes through the authenticated Compute API and, because an instance
+   that enabled guest attributes after its first boot may never publish them,
+   also from the environment variable `VM_CI_DEPLOY_KNOWN_HOSTS`, which
+   `setup-ci-deploy.sh` fills with the host's public keys read over the
+   maintainer's own pinned admin connection. CI connects with
+   `StrictHostKeyChecking=yes` and never trusts a key first seen on the
+   network.
 6. Local deploys (`release.sh`, `deploy-gcp.sh`) remain supported and
    unchanged. The old direct-SSH mode of `Deploy Cloud VM` is removed.
 

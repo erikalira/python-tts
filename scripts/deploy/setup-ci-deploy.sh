@@ -16,7 +16,10 @@
 #      reviewer (you), deployments only from main and v* tags, the deploy key
 #      as an environment secret and the non-secret GCP identifiers as
 #      environment variables;
-#   4. deletes the local copy of the private key.
+#   4. pins the host's SSH public keys, read over your own pinned admin
+#      connection, in the VM_CI_DEPLOY_KNOWN_HOSTS environment variable, for
+#      instances whose guest agent publishes none in guest attributes;
+#   5. deletes the local copy of the private key.
 #
 # Running it again rotates the key: the host and the GitHub secret both get the
 # new one and the old one stops working. --revoke removes the host access and
@@ -24,6 +27,7 @@
 #
 #   ./setup-ci-deploy.sh                 set up or rotate
 #   ./setup-ci-deploy.sh --enable-cd     also deploy every release after approval
+#   ./setup-ci-deploy.sh --pin-host-key  only refresh the pinned host keys
 #   ./setup-ci-deploy.sh --revoke        remove CI deploy access
 #
 # Requires: gcloud (authenticated, IAP access), gh (authenticated, repo admin),
@@ -46,6 +50,7 @@ GCP_SSH_KEY_FILE="${GCP_SSH_KEY_FILE:-${HOME}/.ssh/python-tts-gcp}"
 
 ENABLE_CD=false
 REVOKE=false
+PIN_ONLY=false
 
 log() { printf '[setup-ci-deploy] %s\n' "$*"; }
 fail() {
@@ -61,6 +66,7 @@ while [ "$#" -gt 0 ]; do
   case "$1" in
     --enable-cd) ENABLE_CD=true ;;
     --revoke) REVOKE=true ;;
+    --pin-host-key) PIN_ONLY=true ;;
     -h | --help)
       usage
       exit 0
@@ -122,6 +128,32 @@ remote_root() {
     --command "sudo bash -s -- ${args[*]}"
 }
 
+# The host's public keys, read as root over the admin connection, which
+# --strict-host-key-checking=yes already pins: CI trusts what you trust.
+pin_host_keys() {
+  local keys
+  log "Pinning the SSH host keys of ${GCP_INSTANCE} for GitHub Actions..."
+  keys="$(remote_root <<'REMOTE'
+set -euo pipefail
+for key in /etc/ssh/ssh_host_*_key.pub; do
+  [ -f "${key}" ] && awk '{ print $1, $2 }' "${key}"
+done
+REMOTE
+)"
+  keys="$(awk 'NF == 2 && $1 ~ /^(ssh-ed25519|ecdsa-sha2-nistp(256|384|521)|ssh-rsa)$/ && $2 ~ /^[A-Za-z0-9+\/]+=*$/' <<<"${keys}")"
+  [ -n "${keys}" ] || fail "Read no SSH host key from ${GCP_INSTANCE}."
+  gh variable set VM_CI_DEPLOY_KNOWN_HOSTS --env "${GITHUB_ENVIRONMENT}" --repo "${REPOSITORY}" --body "${keys}"
+  while read -r type key; do
+    log "  ${type} $(printf '%s %s\n' "${type}" "${key}" | ssh-keygen -lf - | awk '{ print $2 }')"
+  done <<<"${keys}"
+}
+
+if [ "${PIN_ONLY}" = true ]; then
+  pin_host_keys
+  log "Done. Re-run the failed deploy from GitHub."
+  exit 0
+fi
+
 if [ "${REVOKE}" = true ]; then
   log "Removing ${CI_USER}'s key, sudoers rule and forced command on ${GCP_INSTANCE}..."
   remote_root "${CI_USER}" "${GATE_PATH}" "${SUDOERS_PATH}" <<'REMOTE'
@@ -134,6 +166,7 @@ echo "removed"
 REMOTE
   gh secret delete VM_CI_DEPLOY_SSH_KEY --env "${GITHUB_ENVIRONMENT}" --repo "${REPOSITORY}" || true
   gh variable delete CD_DEPLOY_AFTER_RELEASE --repo "${REPOSITORY}" >/dev/null 2>&1 || true
+  gh variable delete VM_CI_DEPLOY_KNOWN_HOSTS --env "${GITHUB_ENVIRONMENT}" --repo "${REPOSITORY}" >/dev/null 2>&1 || true
   log "CI deploy access revoked. To remove the Google identity as well, clear ci_deploy_github_repository_id and run 'tofu apply'."
   exit 0
 fi
@@ -231,6 +264,7 @@ for name in GCP_PROJECT GCP_ZONE GCP_INSTANCE GCP_WORKLOAD_IDENTITY_PROVIDER GCP
   gh variable set "${name}" --env "${GITHUB_ENVIRONMENT}" --repo "${REPOSITORY}" --body "${!name}"
 done
 gh variable set VM_CI_DEPLOY_USER --env "${GITHUB_ENVIRONMENT}" --repo "${REPOSITORY}" --body "${CI_USER}"
+pin_host_keys
 
 if [ "${ENABLE_CD}" = true ]; then
   gh variable set CD_DEPLOY_AFTER_RELEASE --repo "${REPOSITORY}" --body true

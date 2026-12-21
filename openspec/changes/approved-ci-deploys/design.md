@@ -11,7 +11,12 @@ See ADR 0010 for the decision record and alternatives. Implementation notes:
   `ProxyCommand gcloud compute start-iap-tunnel ... --listen-on-stdin`.
 - **Host key pinning** reads `hostkeys/` guest attributes through the Compute
   API (`compute.viewer` includes `getGuestAttributes`) and writes a
-  `known_hosts` with `HostKeyAlias`, `StrictHostKeyChecking yes`.
+  `known_hosts` with `HostKeyAlias`, `StrictHostKeyChecking yes`. The
+  production instance enabled guest attributes after its first boot and
+  publishes no `hostkeys/` (404 on the first real run), so the job also
+  accepts `VM_CI_DEPLOY_KNOWN_HOSTS`: the host's `/etc/ssh/ssh_host_*_key.pub`,
+  read by `setup-ci-deploy.sh` over the maintainer's strictly pinned admin
+  connection. With neither source the job stops before any SSH connection.
 - **Gate parsing**: one regex over the whole request before splitting
   (`^[a-z]+( [0-9A-Za-z.-]+)?$`), so no shell metacharacter, newline or extra
   token reaches `case`; then a per-action check. Requests are logged with

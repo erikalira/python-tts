@@ -49,5 +49,9 @@ SHALL be refused and logged.
 - **THEN** the gate SHALL refuse it without running any command
 
 #### Scenario: Host key substitution
-- **WHEN** the host presents a key different from the one published in its guest attributes
+- **WHEN** the host presents a key different from the one published in its guest attributes or pinned by the maintainer in the environment
 - **THEN** the connection SHALL be refused
+
+#### Scenario: No trusted host key
+- **WHEN** the instance publishes no host key and none is pinned in the environment
+- **THEN** the job SHALL stop before opening any SSH connection
