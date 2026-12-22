@@ -1,5 +1,4 @@
 <!-- agent-team-config:complements:start -->
-
 # Project tools
 
 This project uses the optional tools below. Each is a third-party program the
@@ -7,13 +6,12 @@ project installed; canonkit wrote only this block.
 
 - **graphify** — Before structural report/query use, run `git status --porcelain --untracked-files=normal`; if dirty changes affect the question (or the graph is known stale for it), run `graphify update .` successfully first.
   If the check/refresh fails, is unavailable or freshness remains unknown, explicitly warn that the graph may be stale and verify against current files; clean status alone does not prove freshness.
-  Read graphify-out/GRAPH_REPORT.md or use `graphify query "<question>"` before broad file scans; the graph is evidence, while module boundaries stay Archie's call.
+  Read graphify-out/GRAPH_REPORT.md or use `graphify query "<question>"` before broad file scans; the graph is evidence, while module boundaries stay architect's call.
 - **openspec** — OpenSpec holds durable change state (normally openspec/changes/ and openspec/specs/); CanonKit governs risk, owners and reviews; Graphify supplies code evidence.
   Keep scope, acceptance criteria, decisions and progress in the selected change's existing artifacts, not a parallel PRD, implementation plan or spec.
-  Use the orchestrate skill's OpenSpec change lifecycle: LOW stays inline; MEDIUM/HIGH require acceptance, applicable reviews and Spencer's drift check before sync/archive.
+  Use the orchestrate skill's OpenSpec change lifecycle, which also asks before opening a change for qualifying MEDIUM/HIGH work: LOW stays inline; MEDIUM/HIGH require acceptance, applicable reviews and tech-writer's drift check before sync/archive.
 
 Managed by canonkit: `npx canonkit tool add|remove <name>` changes this list.
-
 <!-- agent-team-config:complements:end -->
 
 # Project Overview
@@ -97,18 +95,16 @@ tool-specific execution detail; where one restates repository policy,
 `docs/PROJECT_RULES.md` is authoritative.
 
 <!-- agent-team-config:specialists:start -->
-
 # Project subagents
 
 Besides the core team (see ~/AGENTS.md), this project installs the specialists below.
 Use the Agent tool to delegate to them when the request clearly fits their role.
 
-- **dana** (veto) — data and experimentation: event taxonomy, telemetry schemas, metric definitions, funnels, A/B tests.
-- **nova** (veto) — UI visual design and cross-media art direction: typography, composition, colour, characters and VFX.
+- **data-analyst** (veto) — data and experimentation: event taxonomy, telemetry schemas, metric definitions, funnels, A/B tests.
+- **visual-designer** (veto) — UI visual design and cross-media art direction: typography, composition, colour, characters and VFX.
 
 A specialist is in play when its domain is, not for completeness.
 Installed by canonkit: `npx canonkit add|remove <name>` changes this list, and
 the runtime-specific files in .claude/agents/, .codex/agents/, .opencode/agents/
 and .github/agents/ are copies the next add overwrites.
-
 <!-- agent-team-config:specialists:end -->
