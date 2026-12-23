@@ -324,8 +324,56 @@ async def test_desktop_speak_request_is_accepted_by_bot_controller():
     assert speak_input.config_override.rate == 210
 
 
+@pytest.mark.asyncio
+async def test_desktop_parses_voice_context_unauthorized_payload():
+    controller = VoiceContextController(Mock(spec=GetCurrentVoiceContextUseCase), auth_token="contract-token")
+
+    response = await controller.handle(make_mocked_request("GET", "/voice-context?member_id=20"))
+    payload = json.loads(response.text)
+    parsed = _desktop_transport()._parse_voice_context_payload(_FakeResponse(payload, status_code=401))
+
+    assert response.status == 401
+    assert payload == {"success": False, "code": "unauthorized", "message": "unauthorized"}
+    assert isinstance(parsed, BotVoiceContextResponseDTO)
+    assert parsed.success is False
+    assert parsed.code == "unauthorized"
+    assert parsed.message == "unauthorized"
+
+
+@pytest.mark.asyncio
+async def test_desktop_parses_voice_context_rate_limited_payload():
+    use_case = Mock(spec=GetCurrentVoiceContextUseCase)
+    use_case.execute = AsyncMock(
+        return_value=VoiceContextResult(success=False, code=VOICE_CONTEXT_RESULT_NOT_IN_CHANNEL, member_id=20)
+    )
+    controller = VoiceContextController(
+        use_case,
+        rate_limiter=InMemoryRateLimiter(clock=lambda: 100.0),
+        rate_limit_max_requests=1,
+        rate_limit_window_seconds=10,
+        auth_token="contract-token",
+    )
+    request = make_mocked_request("GET", "/voice-context?member_id=20", headers={"X-Bot-Token": "contract-token"})
+    await controller.handle(request)
+
+    response = await controller.handle(request)
+    payload = json.loads(response.text)
+    parsed = _desktop_transport()._parse_voice_context_payload(_FakeResponse(payload, status_code=429))
+
+    assert response.status == 429
+    assert payload == {
+        "success": False,
+        "code": "rate_limited",
+        "message": "rate limit exceeded; retry after 10 seconds",
+    }
+    assert isinstance(parsed, BotVoiceContextResponseDTO)
+    assert parsed.success is False
+    assert parsed.code == "rate_limited"
+    assert parsed.message == "rate limit exceeded; retry after 10 seconds"
+
+
 def test_desktop_handles_non_json_error_body():
-    """The bot returns plain text on 401/429; the parser must not explode."""
+    """`/speak` errors are plain text and a proxy may be too; the parsers must not explode."""
     transport = _desktop_transport()
 
     assert transport._parse_health_payload(_FakeResponse(_NO_JSON, status_code=401, text="unauthorized")) is None

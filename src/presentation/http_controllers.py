@@ -1,22 +1,19 @@
 """HTTP controllers for handling web requests."""
 
-import hashlib
-import hmac
 import logging
 
 from aiohttp import web
 
 from src.application.dto import BotSpeakRequestDTO, SpeakTextInputDTO, VoiceContextQueryDTO
-from src.application.rate_limiting import RateLimiter, RateLimitRequest, RateLimitResult
+from src.application.rate_limiting import RateLimiter
 from src.application.runtime_telemetry import NullRuntimeSpanContext, RuntimeTelemetry
 from src.application.use_cases import GetCurrentVoiceContextUseCase, SpeakTextUseCase
 from src.core.entities import SUPPORTED_TTS_ENGINES, TTSConfig, normalize_fish_audio_reference_id
 from src.core.interfaces import IConfigRepository
+from src.presentation.http_access import check_rate_limit, is_authorized, presented_token, token_fingerprint
 from src.presentation.http_presenters import HTTPSpeakPresenter, HTTPVoiceContextPresenter
 
 logger = logging.getLogger(__name__)
-
-_ALLOW_RATE_LIMIT_RESULT = RateLimitResult(allowed=True, scope="disabled")
 
 
 class ConfigOverrideError(ValueError):
@@ -70,8 +67,8 @@ class SpeakController:
             if self._otel_runtime is not None
             else NullRuntimeSpanContext() as span
         ):
-            presented_token = self._presented_token(headers)
-            if not self._is_authorized(presented_token):
+            token = self._presented_token(headers)
+            if not is_authorized(token, self._auth_token):
                 logger.warning("[AUTH] HTTP /speak rejected unauthorized request")
                 span.set_attribute("result_code", "unauthorized")
                 return web.Response(text="unauthorized", status=401)
@@ -102,7 +99,12 @@ class SpeakController:
 
             # Rate limit before validating the override, so a caller cannot emit
             # unlimited rejected requests - and unlimited log lines - for free.
-            rate_limit_result = self._check_rate_limit(guild_id, self._parse_int(member_id_value), presented_token)
+            rate_limit_result = check_rate_limit(
+                self._rate_limiter,
+                scope=self._rate_limit_scope(guild_id, self._parse_int(member_id_value), token),
+                limit=self._rate_limit_max_requests,
+                window_seconds=self._rate_limit_window_seconds,
+            )
             if not rate_limit_result.allowed:
                 logger.warning(
                     "[RATE_LIMIT] HTTP /speak blocked scope=%s retry_after_seconds=%.2f",
@@ -151,51 +153,15 @@ class SpeakController:
                 status=self._presenter.get_status_code(result),
             )
 
-    def _check_rate_limit(
-        self,
-        guild_id: int | None,
-        member_id: int | None,
-        presented_token: str | None = None,
-    ) -> RateLimitResult:
-        if self._rate_limiter is None:
-            return _ALLOW_RATE_LIMIT_RESULT
-
-        scope = self._rate_limit_scope(guild_id, member_id, presented_token)
-        return self._rate_limiter.check(
-            RateLimitRequest(
-                scope=scope,
-                limit=self._rate_limit_max_requests,
-                window_seconds=self._rate_limit_window_seconds,
-            )
-        )
-
-    def _rate_limit_scope(self, guild_id: int | None, member_id: int | None, presented_token: str | None = None) -> str:
+    def _rate_limit_scope(self, guild_id: int | None, member_id: int | None, token: str | None = None) -> str:
         guild = str(guild_id) if guild_id is not None else "unknown"
         member = str(member_id) if member_id is not None else "unknown"
-        if self._auth_token and presented_token:
-            token_hash = hashlib.sha256(presented_token.encode("utf-8")).hexdigest()[:12]
-            return f"http:speak:token:{token_hash}:guild:{guild}:member:{member}"
+        if self._auth_token and token:
+            return f"http:speak:token:{token_fingerprint(token)}:guild:{guild}:member:{member}"
         return f"http:speak:guild:{guild}:member:{member}"
 
     def _presented_token(self, headers) -> str | None:
-        header_token = headers.get("X-Bot-Token") if headers else None
-        if header_token:
-            return str(header_token)
-
-        authorization = headers.get("Authorization") if headers else None
-        if not authorization:
-            return None
-        scheme, _, value = str(authorization).partition(" ")
-        if scheme.lower() != "bearer" or not value:
-            return None
-        return value
-
-    def _is_authorized(self, presented_token: str | None) -> bool:
-        if not self._auth_token:
-            return True
-        if not presented_token:
-            return False
-        return hmac.compare_digest(presented_token, self._auth_token)
+        return presented_token(headers)
 
     def _parse_int(self, value) -> int | None:
         if value is None:
@@ -267,11 +233,43 @@ class SpeakController:
 class VoiceContextController:
     """Controller for querying the current voice context for a member."""
 
-    def __init__(self, voice_context_use_case: GetCurrentVoiceContextUseCase):
+    def __init__(
+        self,
+        voice_context_use_case: GetCurrentVoiceContextUseCase,
+        rate_limiter: RateLimiter | None = None,
+        rate_limit_max_requests: int = 0,
+        rate_limit_window_seconds: float = 0,
+        auth_token: str | None = None,
+    ):
         self._voice_context_use_case = voice_context_use_case
+        self._rate_limiter = rate_limiter
+        self._rate_limit_max_requests = rate_limit_max_requests
+        self._rate_limit_window_seconds = rate_limit_window_seconds
+        self._auth_token = auth_token
         self._presenter = HTTPVoiceContextPresenter()
 
     async def handle(self, request: web.Request) -> web.Response:
+        # Auth, then rate limit, then the query: a rejected request must reveal
+        # nothing about the member, and unauthorized callers must not fill buckets.
+        token = presented_token(getattr(request, "headers", None))
+        if not is_authorized(token, self._auth_token):
+            logger.warning("[AUTH] HTTP /voice-context rejected unauthorized request")
+            return web.json_response(self._presenter.unauthorized_payload(), status=401)
+
+        rate_limit_result = check_rate_limit(
+            self._rate_limiter,
+            scope=self._rate_limit_scope(token),
+            limit=self._rate_limit_max_requests,
+            window_seconds=self._rate_limit_window_seconds,
+        )
+        if not rate_limit_result.allowed:
+            logger.warning(
+                "[RATE_LIMIT] HTTP /voice-context blocked scope=%s retry_after_seconds=%.2f",
+                rate_limit_result.scope,
+                rate_limit_result.retry_after_seconds or 0,
+            )
+            return web.json_response(self._presenter.rate_limited_payload(rate_limit_result), status=429)
+
         query = VoiceContextQueryDTO(
             member_id=self._parse_int(request.query.get("member_id") or request.query.get("user_id"))
         )
@@ -280,6 +278,12 @@ class VoiceContextController:
             self._presenter.to_payload(result),
             status=self._presenter.get_status_code(result),
         )
+
+    def _rate_limit_scope(self, token: str | None) -> str:
+        # No member id in the scope: it would give each id a fresh allowance.
+        if self._auth_token and token:
+            return f"http:voice-context:token:{token_fingerprint(token)}"
+        return "http:voice-context:anonymous"
 
     def _parse_int(self, value) -> int | None:
         if value is None:

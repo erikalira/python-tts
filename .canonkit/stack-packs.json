@@ -1,9 +1,15 @@
 {
   "schemaVersion": 1,
   "files": {
-    "python:agents:SKILL.md": "4b7d82dfeaf8e6564856811d9020501fb2f116e020ac35d3eca41829fee5ebca",
-    "python:claude:SKILL.md": "4b7d82dfeaf8e6564856811d9020501fb2f116e020ac35d3eca41829fee5ebca",
-    "python:copilot:SKILL.md": "4b7d82dfeaf8e6564856811d9020501fb2f116e020ac35d3eca41829fee5ebca"
+    "python:agents:SKILL.md": "e5f7c1c0e165561258151d2a9394684386f7652e1ea5afc517d5ee5eca1228f7",
+    "python:claude:SKILL.md": "e5f7c1c0e165561258151d2a9394684386f7652e1ea5afc517d5ee5eca1228f7",
+    "python:copilot:SKILL.md": "e5f7c1c0e165561258151d2a9394684386f7652e1ea5afc517d5ee5eca1228f7",
+    "ui-design:agents:SKILL.md": "78ede943005434961dd4884d3a59825b46e70efc2cddc861c16e76c0f8b07060",
+    "ui-design:claude:SKILL.md": "78ede943005434961dd4884d3a59825b46e70efc2cddc861c16e76c0f8b07060",
+    "ui-design:copilot:SKILL.md": "78ede943005434961dd4884d3a59825b46e70efc2cddc861c16e76c0f8b07060",
+    "ui-review:agents:SKILL.md": "5310dacbcc7ad9d2c968ba84bb1d835beb1d5bd242e4b7daa2c1a59831cf5153",
+    "ui-review:claude:SKILL.md": "5310dacbcc7ad9d2c968ba84bb1d835beb1d5bd242e4b7daa2c1a59831cf5153",
+    "ui-review:copilot:SKILL.md": "5310dacbcc7ad9d2c968ba84bb1d835beb1d5bd242e4b7daa2c1a59831cf5153"
   },
   "pending": null
 }

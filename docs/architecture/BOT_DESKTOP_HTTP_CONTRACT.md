@@ -20,6 +20,10 @@ Browser CORS is explicit and disabled by default. Configure
 `BOT_HTTP_CORS_ALLOWED_ORIGINS` only when a browser client intentionally calls
 the bot HTTP API. Native Desktop App HTTP calls do not require CORS.
 
+Only `/speak` answers CORS preflight. When `BOT_SPEAK_TOKEN` is configured,
+browsers cannot call `/voice-context`: sending the token header needs a
+preflight, which would require an `OPTIONS` route for that endpoint.
+
 ### `GET /health`
 
 Purpose: liveness and reachability check used by the Desktop App.
@@ -40,6 +44,24 @@ Query params:
 
 - `member_id`: preferred identifier
 - `user_id`: accepted alias for compatibility
+
+Authentication:
+
+- when `BOT_SPEAK_TOKEN` is configured, callers must send either
+  `X-Bot-Token: <token>` or `Authorization: Bearer <token>`, as on `/speak`
+- when the token is missing or wrong, the endpoint returns `401` before it reads
+  `member_id` or looks up any Discord state
+- without a configured token (loopback binds only) no token is required
+- the Desktop App sends its configured token in `X-Bot-Token`
+
+Rate limit:
+
+- authorized requests are limited by `BOT_RATE_LIMIT_MAX_REQUESTS` per
+  `BOT_RATE_LIMIT_WINDOW_SECONDS`; `0` disables the check
+- the limit is one allowance per token, shared by every client that uses it
+  (without a configured token, one anonymous allowance); it covers all member
+  ids asked about and is separate from the `/speak` allowance
+- a request over the limit returns `429`
 
 Success payload:
 
@@ -70,6 +92,26 @@ Known failure payloads:
   "success": false,
   "code": "not_in_channel",
   "message": "user is not connected to a voice channel"
+}
+```
+
+`401`:
+
+```json
+{
+  "success": false,
+  "code": "unauthorized",
+  "message": "unauthorized"
+}
+```
+
+`429` (the number of seconds varies):
+
+```json
+{
+  "success": false,
+  "code": "rate_limited",
+  "message": "rate limit exceeded; retry after 10 seconds"
 }
 ```
 

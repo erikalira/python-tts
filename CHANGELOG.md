@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.6.0 - 2026-12-22
+
 ### Added
 
 - Release and deploy from GitHub, phone included (ADR 0010): `Cut Release`
@@ -13,8 +15,29 @@
   accepts `deploy vX.Y.Z`, `rollback` and `health`. One-time setup:
   `scripts/deploy/setup-ci-deploy.sh`.
 
+### Changed
+
+- **Breaking for older Desktop App builds:** `GET /voice-context` now requires
+  the same token as `/speak` when `BOT_SPEAK_TOKEN` is configured, and answers
+  `401` without it. Older builds do not send the token there, so against an
+  updated bot with a token they lose channel detection (HTTP 401) until they are
+  updated. `/speak` is unaffected.
+- `GET /voice-context` is rate limited with `BOT_RATE_LIMIT_MAX_REQUESTS` and
+  `BOT_RATE_LIMIT_WINDOW_SECONDS`, separately from `/speak`, and answers `429`
+  over the limit.
+
 ### Fixed
 
+- `GET /voice-context` no longer discloses a member's server and voice channel
+  to callers without the token.
+- The Caddy proxy no longer writes `X-Bot-Token` in plain text to
+  `/data/access.log` or to its container log. **Operator action required:** a
+  release does not ship the Caddyfile, so copy it to the host, recreate (restart)
+  Caddy, purge the old logs and rotate the token in the bot and the Desktop App,
+  in the order given in `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md` ("Removing a
+  logged X-Bot-Token").
+- A token header containing non-ASCII characters is rejected with `401` instead
+  of failing with `500`.
 - `Deploy Cloud VM` no longer stops when the instance publishes no SSH host
   keys in guest attributes: it also accepts the host keys pinned in
   `VM_CI_DEPLOY_KNOWN_HOSTS`, which `setup-ci-deploy.sh` (or

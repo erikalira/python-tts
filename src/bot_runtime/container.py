@@ -169,7 +169,13 @@ class Container:
             max_text_length=config.max_text_length,
             otel_runtime=self.otel_runtime,
         )
-        self.voice_context_controller = VoiceContextController(self.voice_context_use_case)
+        self.voice_context_controller = VoiceContextController(
+            self.voice_context_use_case,
+            rate_limiter=self.rate_limiter,
+            rate_limit_max_requests=config.rate_limit_max_requests,
+            rate_limit_window_seconds=config.rate_limit_window_seconds,
+            auth_token=config.speak_auth_token,
+        )
         self.voice_runtime_availability = DependencyVoiceRuntimeAvailability()
         stream_use_cases = self._build_stream_notifications(config)
         self.discord_commands = DiscordCommands(

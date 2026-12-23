@@ -115,7 +115,7 @@ class DiscordBotHttpTransport:
             url,
             params={"member_id": member_id},
             timeout=self._config.network.request_timeout,
-            headers=self._build_headers(),
+            headers=self._build_headers(include_speak_token=True),
         )
         http_response = DiscordBotHttpResponse(
             ok=response.ok,
@@ -389,6 +389,18 @@ class HttpDiscordBotClient:
             return DesktopBotVoiceContextStatusDTO(
                 success=False,
                 message="Channel detection endpoint is not available on the bot. Update the bot.",
+            )
+
+        if response.status_code == 401:
+            return DesktopBotVoiceContextStatusDTO(
+                success=False,
+                message="The bot rejected the speak token. Check BOT_SPEAK_TOKEN in the Desktop App.",
+            )
+
+        if response.status_code == 429:
+            return DesktopBotVoiceContextStatusDTO(
+                success=False,
+                message="Too many channel detection requests. Wait a few seconds and try again.",
             )
 
         message = None
