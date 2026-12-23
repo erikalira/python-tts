@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.6.0 - 2026-12-22
+
 ### Added
 
 - Release and deploy from GitHub, phone included (ADR 0010): `Cut Release`

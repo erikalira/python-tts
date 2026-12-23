@@ -1,5 +1,39 @@
 # TODO
 
+## Branch `fix/voice-context-auth` (release 1.6.0)
+
+Change: `openspec/changes/protect-voice-context-endpoint/`. Task numbers refer to
+its `tasks.md`; commands are in `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md`.
+
+Before merge:
+
+- [ ] 6.3 Run "Check the change locally first" on a machine with Docker: the
+  `502` entries are present and there are zero `redaction-check-dummy` matches
+  in both logs. CI does not validate the Caddyfile.
+- [ ] Open the PR and mention that `b2a4466` also carries unrelated tooling
+  files (canonkit skill refresh, `graphify-out/GRAPH_REPORT.md`).
+
+After merge, in this order:
+
+- [ ] Release from a clean `main`: `./scripts/deploy/release.sh v1.6.0`, and
+  ship the Desktop App build of the same version (older builds lose channel
+  detection).
+- [ ] 6.4 Copy the Caddyfile to the host (a release does not ship it), recreate
+  Caddy, purge the old access logs and verify with a dummy token.
+- [ ] 6.5 Only after 6.4: rotate `BOT_SPEAK_TOKEN` in the bot and the Desktop App.
+- [ ] 5.3 Check `/voice-context` in production: `401` without the token, `200`
+  or `404` with it.
+
+To close the change:
+
+- [ ] tech-writer drift check, then archive (`/opsx:archive`).
+
+Follow-ups, not blocking:
+
+- [ ] Add `deploy/vm/**` to the path filters of `.github/workflows/iac.yml`.
+
+## Repository review backlog
+
 Findings from the whole-repository review of 2026-12-22 (head `e1425d3`), in
 priority order. The `/voice-context` exposure found in the same review is
 handled by the OpenSpec change `protect-voice-context-endpoint`.
