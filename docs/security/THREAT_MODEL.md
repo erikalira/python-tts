@@ -27,6 +27,7 @@ Out of scope:
 | --- | --- | --- |
 | `DISCORD_TOKEN` | Grants control of the bot account. | Secret manager or restricted `.env`, never logged, never committed. |
 | `/speak` endpoint | Can enqueue audio into Discord voice channels. | bind address, shared token, rate limit, payload limits, CORS allowlist. |
+| `/voice-context` endpoint | Discloses a member's voice presence (server and channel) from their member id. | shared token, rate limit per token. |
 | Redis queue | Carries queued speech items and processing leases. | private network, credentials when exposed, key prefix, TTLs. |
 | Postgres config | Stores durable bot configuration preferences. | private network, credentials, backup and restore controls. |
 | Desktop config | Stores bot URL and caller identity preferences. | local user profile permissions, no privileged secrets by default. |
@@ -75,6 +76,8 @@ External systems:
 6. Logs capture secrets, request bodies, or full connection strings.
 7. Redis or Postgres becomes reachable from untrusted networks.
 8. A bad release image is deployed and must be rolled back to a known-good tag.
+9. Caller asks `/voice-context` about member ids to track where people are in
+   voice.
 
 ## Runtime Controls
 
@@ -88,6 +91,10 @@ Required controls for `/speak` before treating it as internet or LAN exposed:
 - strict JSON object shape and `application/json` content type
 - typed error responses for auth, validation, rate-limit, queue, and health
   failures
+
+`/voice-context` requires the same shared token when one is configured, checked
+before the member is looked up, and is rate limited per token. Holders of the
+token can still see any member's voice presence.
 
 Operational controls:
 
@@ -108,7 +115,8 @@ Logs may include:
 Logs must not include:
 
 - `DISCORD_TOKEN`
-- shared `/speak` token
+- shared `/speak` token (also used by `/voice-context`); a reverse proxy that
+  logs headers must delete `X-Bot-Token` from access and error logs
 - request authorization headers
 - full `/speak` text payloads
 - full database or Redis connection strings with passwords

@@ -28,6 +28,12 @@
 
 - `GET /voice-context` no longer discloses a member's server and voice channel
   to callers without the token.
+- The Caddy proxy no longer writes `X-Bot-Token` in plain text to
+  `/data/access.log` or to its container log. **Operator action required:** a
+  release does not ship the Caddyfile, so copy it to the host, recreate (restart)
+  Caddy, purge the old logs and rotate the token in the bot and the Desktop App,
+  in the order given in `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md` ("Removing a
+  logged X-Bot-Token").
 - A token header containing non-ASCII characters is rejected with `401` instead
   of failing with `500`.
 - `Deploy Cloud VM` no longer stops when the instance publishes no SSH host

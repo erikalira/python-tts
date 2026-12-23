@@ -20,6 +20,10 @@ Browser CORS is explicit and disabled by default. Configure
 `BOT_HTTP_CORS_ALLOWED_ORIGINS` only when a browser client intentionally calls
 the bot HTTP API. Native Desktop App HTTP calls do not require CORS.
 
+Only `/speak` answers CORS preflight. When `BOT_SPEAK_TOKEN` is configured,
+browsers cannot call `/voice-context`: sending the token header needs a
+preflight, which would require an `OPTIONS` route for that endpoint.
+
 ### `GET /health`
 
 Purpose: liveness and reachability check used by the Desktop App.
@@ -54,8 +58,9 @@ Rate limit:
 
 - authorized requests are limited by `BOT_RATE_LIMIT_MAX_REQUESTS` per
   `BOT_RATE_LIMIT_WINDOW_SECONDS`; `0` disables the check
-- one allowance covers all member ids a caller asks about, and it is separate
-  from the `/speak` allowance
+- the limit is one allowance per token, shared by every client that uses it
+  (without a configured token, one anonymous allowance); it covers all member
+  ids asked about and is separate from the `/speak` allowance
 - a request over the limit returns `429`
 
 Success payload:

@@ -29,7 +29,7 @@ See proposal.md for why. Today:
 **Non-Goals:**
 
 - No change to `/health`, `/ready`, `/observability`, `/version` or `/about`,
-  or to the Caddy config.
+  or to what Caddy publishes (its logging does change, see decision 7).
 - No per-IP limiting. Behind Caddy every request comes from `127.0.0.1`, and
   trusting `X-Forwarded-For` needs its own decision.
 - No new settings. The endpoint reuses the existing limit and window.
@@ -72,6 +72,14 @@ See proposal.md for why. Today:
    and depends only on `src/application/rate_limiting`. Nothing new imports
    `src/infrastructure/`. `tests/unit/test_architecture_boundaries.py` checks this.
 
+7. **Caddy deletes `X-Bot-Token` from both its loggers** with the `filter`
+   encoder around `json`. Caddy redacts only `Cookie`, `Set-Cookie`,
+   `Authorization` and `Proxy-Authorization` by default. The site access log is
+   not enough: proxy errors and warnings carry the request headers and go to the
+   default logger (stderr, kept by Docker), so the global `log default` is
+   filtered too. Turning the access log off was not chosen: it is the record of
+   who called the public endpoints.
+
 ## Risks / Trade-offs
 
 - [Older Desktop App builds lose channel detection against a bot with a token]
@@ -92,7 +100,11 @@ See proposal.md for why. Today:
 1. Ship bot and Desktop App in one release (`release.sh vX.Y.Z`, then the
    Windows build).
 2. No setting or data migration. Production already has `BOT_SPEAK_TOKEN` set.
-3. After deploy, from the host: `curl -i https://<host>/voice-context?member_id=1`
+   The release does not ship the Caddyfile: the maintainer copies it, recreates
+   Caddy, purges old logs, verifies with a dummy token and only then rotates the
+   token (`docs/deploy/SMALL_CLOUD_VM_DEPLOY.md`). An image rollback keeps the
+   fixed Caddyfile.
+3. After deploy and after the rotation, from the host: `curl -i https://<host>/voice-context?member_id=1`
    returns `401`, and the same call with `X-Bot-Token` returns `200` or `404`.
 4. Rollback: `./scripts/deploy/deploy-gcp.sh --rollback` restores the previous
    image. The endpoint is open again until the fix is redeployed.

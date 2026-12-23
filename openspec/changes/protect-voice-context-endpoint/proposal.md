@@ -25,6 +25,7 @@ less.
   configured: they do not send the token on `/voice-context`, so channel
   detection reports an HTTP 401 error. `/speak` is unaffected. Updating the
   Desktop App fixes it.
+- The production Caddy proxy deletes `X-Bot-Token` from its logs.
 - The bot/desktop HTTP contract doc records the new authentication and rate
   limit rule for `/voice-context`.
 
@@ -54,5 +55,9 @@ None.
 - Public contract: changes the `/voice-context` wire behavior (new 401 and 429
   responses). This is a HIGH-risk surface (auth and public contract), so it
   needs review from security-reviewer and architect.
-- No new dependency, setting or infrastructure. The Caddy config stays as it
-  is.
+- No new dependency, setting or infrastructure.
+- Operations: `deploy/vm/Caddyfile` changes. The proxy was writing `X-Bot-Token`
+  in plain text to its logs (already so for `/speak`; this change would have
+  added `/voice-context` checks). A release does not ship the Caddyfile, so the
+  maintainer copies it, recreates Caddy, purges old logs and rotates the token
+  (`docs/deploy/SMALL_CLOUD_VM_DEPLOY.md`).

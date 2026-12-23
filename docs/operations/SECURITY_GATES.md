@@ -69,6 +69,9 @@ Buildx registry SBOM attached during release for registry-native inspection.
 ## Runtime Entry Points
 
 - Bot `/speak` entrypoints are rate-limited per guild and caller by default.
+- HTTP `/voice-context` requires the same token as `/speak` when
+  `BOT_SPEAK_TOKEN` is configured, and is rate-limited with the same settings,
+  as a separate allowance per token.
 - Configure `BOT_RATE_LIMIT_MAX_REQUESTS` and
   `BOT_RATE_LIMIT_WINDOW_SECONDS` in bot environments.
 - Set `BOT_RATE_LIMIT_MAX_REQUESTS=0` only for local troubleshooting, and

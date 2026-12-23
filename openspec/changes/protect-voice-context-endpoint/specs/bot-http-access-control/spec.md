@@ -71,6 +71,19 @@ context. A limit of `0` SHALL disable the check, as it does for `/speak`.
 - **WHEN** `BOT_RATE_LIMIT_MAX_REQUESTS` is `0`
 - **THEN** `GET /voice-context` is never answered with `429`
 
+### Requirement: The reverse proxy does not log the bot token
+The production reverse proxy SHALL NOT write the value of the `X-Bot-Token` or
+`Authorization` request header to any of its logs, including the access log and
+the logs of proxy errors.
+
+#### Scenario: Proxied request with a token
+- **WHEN** a client calls `/speak` or `/voice-context` through the proxy with `X-Bot-Token`
+- **THEN** the new access log line for the request does not contain the token value or an `X-Bot-Token` request header
+
+#### Scenario: Proxy error on a request with a token
+- **WHEN** the bot is unreachable and the proxy logs an error for a request that carried `X-Bot-Token`
+- **THEN** the logged entry does not contain the token value
+
 ### Requirement: Desktop App presents its token on voice context requests
 The Desktop App SHALL send its configured speak token on `GET /voice-context`
 in the same way it sends it on `POST /speak`. When it receives `401` or `429`

@@ -27,5 +27,16 @@
 ## 5. Integration and review
 
 - [x] 5.1 Run the full unit, contract and e2e suites for both runtimes (bot and Desktop App) and verify they pass
-- [ ] 5.2 Get an independent review from security-reviewer (auth) and architect (public contract) after the last edit, and record the outcome in this change
-- [ ] 5.3 After deploy, from the host, verify `curl -i https://<host>/voice-context?member_id=1` returns `401` and the same call with `X-Bot-Token` returns `200` or `404`
+- [x] 5.2 Get an independent review from security-reviewer (auth) and architect (public contract) after the last edit, and record the outcome in this change
+  - Review: architect · working tree against e2b739d (code, contract doc) · approve with notes, applied; no veto · 2026-12-22
+  - Review: security-reviewer · working tree against e2b739d (code, then Caddyfile and docs) · approve with notes; no veto · 2026-12-22. Its last note (`ACME_EMAIL` in two runbook commands) was applied afterwards; the reviewer said that edit needs no further review
+  - Deferred by the maintainer: two pre-existing Desktop App hardening items, for a follow-up change
+- [ ] 5.3 After deploy and after 6.5, from the host, verify `curl -i https://<host>/voice-context?member_id=1` returns `401` and the same call with `X-Bot-Token` returns `200` or `404` (do not put the real token on the command line)
+
+## 6. Keep the token out of the proxy logs
+
+- [x] 6.1 Delete `request>headers>X-Bot-Token` from both Caddy loggers (default and site access log) in `deploy/vm/Caddyfile` and correct its comments
+- [x] 6.2 Document the Caddyfile rollout, log purge and token rotation in `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md`, and add the `CHANGELOG.md` entry
+- [ ] 6.3 Before merge, `caddy validate` passes on the new Caddyfile and the local dummy-token check in the runbook finds zero occurrences in both logs, with the `502` entries present
+- [ ] 6.4 (maintainer, after merge) Copy the Caddyfile to the host, recreate Caddy, purge old access logs including rolled ones, and verify with a dummy token that new log lines contain zero occurrences of the header
+- [ ] 6.5 (maintainer, only after 6.4) Rotate `BOT_SPEAK_TOKEN` in the bot and the Desktop App

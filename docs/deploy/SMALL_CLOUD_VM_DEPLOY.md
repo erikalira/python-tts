@@ -320,6 +320,104 @@ Log rotation is set in two places so an always-on bot cannot fill the disk: the
 Docker daemon caps every container at 3 files of 10 MB, and the compose services
 set the same limits.
 
+### Updating the Caddyfile
+
+A release does **not** ship `deploy/vm/Caddyfile`. Only
+`scripts/deploy/vm-bootstrap-env.sh` installs it (and it also overwrites
+`.env.runtime`), and `deploy-gcp.sh` does not recreate Caddy when only that file
+changed. Caddy runs with `admin off`, so it cannot reload: recreate the
+container. HTTPS is unavailable for a few seconds; the bot keeps running.
+
+Check the change locally first, from the repository root, at the commit you will
+ship. No upstream listens, so the request gets a `502`, which Caddy writes to
+both loggers:
+
+```bash
+docker run --rm -d --name caddy-check -p 127.0.0.1:18080:18080 \
+  -e PUBLIC_HOSTNAME=http://localhost:18080 -e BOT_HTTP_PORT=1 \
+  -e ACME_EMAIL=ops@example.com \
+  -v "$PWD/deploy/vm/Caddyfile:/etc/caddy/Caddyfile:ro" caddy:2.10-alpine
+sleep 2
+curl -s -o /dev/null -w '%{http_code}\n' -H 'X-Bot-Token: redaction-check-dummy' http://localhost:18080/speak   # 502
+docker logs caddy-check 2>&1 | grep -c '"status":502'              # at least 1
+docker logs caddy-check 2>&1 | grep -c 'redaction-check-dummy'     # 0
+docker exec caddy-check grep -c '"status":502' /data/access.log    # at least 1
+docker exec caddy-check grep -c 'redaction-check-dummy' /data/access.log   # 0
+docker stop caddy-check
+```
+
+Then copy the file over IAP:
+
+```bash
+gcloud compute scp --zone us-central1-a --tunnel-through-iap \
+  --ssh-key-file ~/.ssh/python-tts-gcp --strict-host-key-checking=yes \
+  deploy/vm/Caddyfile ubuntu@python-tts-bot:/tmp/Caddyfile.new
+```
+
+On the host (see [Access](#access)), validate it, install it and recreate Caddy.
+Do not continue if validation fails.
+
+```bash
+cd /opt/python-tts
+grep -c '^ACME_EMAIL=.' .env.runtime   # 1; the Caddyfile does not parse with it empty
+docker run --rm -e PUBLIC_HOSTNAME=tts.example.com -e ACME_EMAIL=ops@example.com \
+  -v /tmp/Caddyfile.new:/etc/caddy/Caddyfile:ro caddy:2.10-alpine \
+  caddy validate --config /etc/caddy/Caddyfile
+cp caddy/Caddyfile caddy/Caddyfile.previous
+install -m 0644 /tmp/Caddyfile.new caddy/Caddyfile
+docker compose --env-file .env.runtime -f compose.yaml --profile https up -d --force-recreate --no-deps caddy
+docker compose --env-file .env.runtime -f compose.yaml --profile https ps caddy   # Up, not restarting
+curl -s -o /dev/null -w '%{http_code}\n' https://tts.example.com/health           # 200
+```
+
+To revert, `install -m 0644 caddy/Caddyfile.previous caddy/Caddyfile` and run the
+same `up -d --force-recreate` command. An image rollback does not touch this file.
+
+### Removing a logged `X-Bot-Token` (one time)
+
+Caddyfiles from before this fix wrote the token in plain text to
+`/data/access.log` (`/opt/python-tts/caddy/data/` on the host) and, on proxy
+errors, to the Caddy container log. Treat the token as exposed. The maintainer
+does these steps **in this order**: a token rotated before the fix is live is
+logged again.
+
+1. Update the Caddyfile as above. Recreating the container also discards the old
+   container log. Do not revert to `Caddyfile.previous` afterwards.
+2. Delete the old access logs, rolled and compressed ones included. Caddy is
+   stopped so it does not keep writing to a deleted file. This erases the access
+   history; review it first if you need it, without printing header fields.
+
+   ```bash
+   cd /opt/python-tts
+   docker compose --env-file .env.runtime -f compose.yaml --profile https stop caddy
+   sudo rm -f caddy/data/access.log caddy/data/access-*.log*
+   docker compose --env-file .env.runtime -f compose.yaml --profile https up -d --no-deps caddy
+   ```
+
+3. Send a dummy token, then count. Never print matching lines.
+
+   ```bash
+   curl -s -o /dev/null -w '%{http_code}\n' -X POST -H 'X-Bot-Token: redaction-check-dummy' https://tts.example.com/speak   # 401
+   sudo grep -c '"uri":"/speak"' caddy/data/access.log          # at least 1: the request was logged
+   sudo grep -c '"X-Bot-Token":' caddy/data/access.log          # 0
+   sudo grep -c 'redaction-check-dummy' caddy/data/access.log   # 0
+   docker logs tts-caddy 2>&1 | grep -c '"X-Bot-Token":'        # 0
+   ```
+
+   Stop here if any "0" is not `0`.
+4. Rotate the token: generate one with `openssl rand -hex 32`, set
+   `BOT_SPEAK_TOKEN` in `/opt/python-tts/.env.runtime` with an editor (keep mode
+   `0600`), and recreate the bot:
+
+   ```bash
+   docker compose --env-file .env.runtime -f compose.yaml up -d --force-recreate --no-deps bot
+   curl -s http://127.0.0.1:10000/ready   # ready, once the bot has started
+   ```
+
+5. Set the same token in the Desktop App, and in your password manager or any
+   copy of `.env.vm` (a later bootstrap would otherwise restore the old one).
+   Confirm that the Desktop App can speak.
+
 ### Health
 
 ```bash
@@ -584,9 +682,11 @@ Public `/speak` access is off by default.
 
 Caddy requests a Let's Encrypt certificate on first start, renews it, and keeps
 it in `/opt/python-tts/caddy/data`. The Desktop App then uses
-`DISCORD_BOT_URL=https://tts.example.com`. `BOT_SPEAK_TOKEN` still guards
-`/speak` (`X-Bot-Token` header); Caddy adds transport security, not
-authentication.
+`DISCORD_BOT_URL=https://tts.example.com`. `BOT_SPEAK_TOKEN` guards `/speak` and
+`/voice-context` (`X-Bot-Token` header); Caddy adds transport security, not
+authentication. Caddy logs request headers, so the Caddyfile deletes
+`X-Bot-Token` from its logs (see
+[Updating the Caddyfile](#updating-the-caddyfile)).
 
 Only `/speak`, `/voice-context`, and `/health` are proxied. `/ready`,
 `/observability`, `/version`, and `/about` are reachable from the host only:

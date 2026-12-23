@@ -4,8 +4,14 @@
 # the bare / route stay private to the host: they describe runtime internals and
 # have no authentication of their own.
 #
-# Authentication is unchanged: BOT_SPEAK_TOKEN still guards /speak. Caddy adds
-# transport security, it does not replace the application token.
+# Authentication stays in the bot: BOT_SPEAK_TOKEN guards /speak and
+# /voice-context. Caddy adds transport security, it does not replace the
+# application token.
+#
+# Caddy logs request headers and redacts only Cookie, Set-Cookie, Authorization
+# and Proxy-Authorization by default, so X-Bot-Token must be deleted explicitly
+# from BOTH loggers: the default one (stderr: proxy errors and warnings, which
+# carry the request) and the site's access log.
 {
 	# ACME account contact. Empty is valid; Let's Encrypt simply sends no
 	# expiry notifications.
@@ -13,19 +19,32 @@
 
 	# The bot's own access logs are the record of interest on a 1 OCPU host.
 	admin off
+
+	log default {
+		format filter {
+			wrap json
+			fields {
+				request>headers>X-Bot-Token delete
+			}
+		}
+	}
 }
 
 {$PUBLIC_HOSTNAME} {
 	encode zstd gzip
 
-	# Never log the shared token. Caddy does not log request headers by
-	# default; this makes the intent explicit and survives config edits.
+	# Never log the shared token (see the note at the top of this file).
 	log {
 		output file /data/access.log {
 			roll_size 10MiB
 			roll_keep 3
 		}
-		format json
+		format filter {
+			wrap json
+			fields {
+				request>headers>X-Bot-Token delete
+			}
+		}
 	}
 
 	handle /speak {
