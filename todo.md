@@ -9,7 +9,7 @@ Before merge:
 
 - [ ] 6.3 Run "Check the change locally first" on a machine with Docker: the
   `502` entries are present and there are zero `redaction-check-dummy` matches
-  in both logs. CI does not validate the Caddyfile.
+  in both logs. CI runs `caddy validate`, not this redaction check.
 - [ ] Open the PR and mention that `b2a4466` also carries unrelated tooling
   files (canonkit skill refresh, `graphify-out/GRAPH_REPORT.md`).
 
@@ -30,7 +30,7 @@ To close the change:
 
 Follow-ups, not blocking:
 
-- [ ] Add `deploy/vm/**` to the path filters of `.github/workflows/iac.yml`.
+- [x] Add `deploy/vm/**` to the path filters of `.github/workflows/iac.yml`.
 
 ## Repository review backlog
 
