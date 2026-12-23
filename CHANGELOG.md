@@ -13,8 +13,23 @@
   accepts `deploy vX.Y.Z`, `rollback` and `health`. One-time setup:
   `scripts/deploy/setup-ci-deploy.sh`.
 
+### Changed
+
+- **Breaking for older Desktop App builds:** `GET /voice-context` now requires
+  the same token as `/speak` when `BOT_SPEAK_TOKEN` is configured, and answers
+  `401` without it. Older builds do not send the token there, so against an
+  updated bot with a token they lose channel detection (HTTP 401) until they are
+  updated. `/speak` is unaffected.
+- `GET /voice-context` is rate limited with `BOT_RATE_LIMIT_MAX_REQUESTS` and
+  `BOT_RATE_LIMIT_WINDOW_SECONDS`, separately from `/speak`, and answers `429`
+  over the limit.
+
 ### Fixed
 
+- `GET /voice-context` no longer discloses a member's server and voice channel
+  to callers without the token.
+- A token header containing non-ASCII characters is rejected with `401` instead
+  of failing with `500`.
 - `Deploy Cloud VM` no longer stops when the instance publishes no SSH host
   keys in guest attributes: it also accepts the host keys pinned in
   `VM_CI_DEPLOY_KNOWN_HOSTS`, which `setup-ci-deploy.sh` (or

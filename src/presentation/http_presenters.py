@@ -28,14 +28,18 @@ from src.application.dto import (
 from src.application.rate_limiting import RateLimitResult
 
 
+def _rate_limit_message(result: RateLimitResult) -> str:
+    retry_after = result.retry_after_seconds
+    if retry_after is None:
+        return "rate limit exceeded"
+    return f"rate limit exceeded; retry after {max(int(retry_after), 1)} seconds"
+
+
 class HTTPSpeakPresenter:
     """Map speak results to HTTP text and status."""
 
     def build_rate_limit_message(self, result: RateLimitResult) -> str:
-        retry_after = result.retry_after_seconds
-        if retry_after is None:
-            return "rate limit exceeded"
-        return f"rate limit exceeded; retry after {max(int(retry_after), 1)} seconds"
+        return _rate_limit_message(result)
 
     def build_message(self, result: SpeakTextResult) -> str:
         if result.code == SPEAK_RESULT_OK:
@@ -103,8 +107,18 @@ class HTTPVoiceContextPresenter:
         )
 
     def to_payload(self, result: VoiceContextResult) -> dict:
-        payload = asdict(self.to_response_dto(result))
-        return {key: value for key, value in payload.items() if value is not None}
+        return self._serialize(self.to_response_dto(result))
+
+    def unauthorized_payload(self) -> dict:
+        return self._serialize(BotVoiceContextResponseDTO(success=False, code="unauthorized", message="unauthorized"))
+
+    def rate_limited_payload(self, result: RateLimitResult) -> dict:
+        return self._serialize(
+            BotVoiceContextResponseDTO(success=False, code="rate_limited", message=_rate_limit_message(result))
+        )
+
+    def _serialize(self, response: BotVoiceContextResponseDTO) -> dict:
+        return {key: value for key, value in asdict(response).items() if value is not None}
 
     def get_status_code(self, result: VoiceContextResult) -> int:
         if result.code == VOICE_CONTEXT_RESULT_MEMBER_REQUIRED:

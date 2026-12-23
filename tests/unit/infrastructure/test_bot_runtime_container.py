@@ -186,6 +186,10 @@ class TestContainerWiring:
         assert container.speak_controller._rate_limit_max_requests == 5
         assert container.speak_controller._max_text_length == 321
         assert container.speak_use_case._max_text_length == 321
+        assert container.voice_context_controller._auth_token == "http-secret"
+        assert container.voice_context_controller._rate_limiter is container.rate_limiter
+        assert container.voice_context_controller._rate_limit_max_requests == 5
+        assert container.voice_context_controller._rate_limit_window_seconds == config.rate_limit_window_seconds
 
 
 STREAM_CREDENTIALS = ["TWITCH_CLIENT_ID=test-id", "TWITCH_CLIENT_SECRET=test-secret"]

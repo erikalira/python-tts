@@ -2,6 +2,8 @@ from dataclasses import replace
 from types import SimpleNamespace
 from unittest.mock import ANY, Mock
 
+import pytest
+
 from src.application.desktop_bot import DesktopBotConnectionStatus, DesktopBotVoiceContextStatus
 from src.application.desktop_tts import DesktopTTSFlowService, DesktopTTSStatusUseCase
 from src.application.dto import DesktopTTSStatusDTO
@@ -245,6 +247,52 @@ def test_http_discord_bot_client_reports_when_voice_context_endpoint_is_missing(
         success=False,
         message="Channel detection endpoint is not available on the bot. Update the bot.",
     )
+
+
+@pytest.mark.parametrize(
+    ("speak_token", "expected_header"),
+    [("secret-token", "secret-token"), ("", None), (None, None)],
+)
+def test_http_discord_bot_client_sends_speak_token_on_voice_context(monkeypatch, speak_token, expected_header):
+    config = DesktopAppConfig.create_default()
+    config.discord.bot_url = get_default_discord_bot_url()
+    config.discord.member_id = "20"
+    config.discord.speak_token = speak_token
+
+    get = Mock(return_value=SimpleNamespace(ok=True, status_code=200, json=lambda: {"success": True, "code": "ok"}))
+    monkeypatch.setattr("src.desktop.services.discord_bot_client.requests.get", get)
+
+    HttpDiscordBotClient(config).fetch_voice_context()
+
+    assert get.call_args.kwargs["headers"].get("X-Bot-Token") == expected_header
+
+
+@pytest.mark.parametrize(
+    ("status_code", "code", "expected_message"),
+    [
+        (401, "unauthorized", "The bot rejected the speak token. Check BOT_SPEAK_TOKEN in the Desktop App."),
+        (429, "rate_limited", "Too many channel detection requests. Wait a few seconds and try again."),
+    ],
+)
+def test_http_discord_bot_client_explains_rejected_voice_context(monkeypatch, status_code, code, expected_message):
+    config = DesktopAppConfig.create_default()
+    config.discord.bot_url = get_default_discord_bot_url()
+    config.discord.member_id = "20"
+
+    get = Mock(
+        return_value=SimpleNamespace(
+            ok=False,
+            status_code=status_code,
+            json=lambda: {"success": False, "code": code, "message": "from the bot"},
+        )
+    )
+    monkeypatch.setattr("src.desktop.services.discord_bot_client.requests.get", get)
+    client = HttpDiscordBotClient(config)
+
+    result = client.fetch_voice_context()
+
+    assert result == DesktopBotVoiceContextStatus(success=False, message=expected_message)
+    assert client.get_last_error_message() is None
 
 
 def test_desktop_tts_flow_service_tries_next_available_engine():

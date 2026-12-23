@@ -1,5 +1,6 @@
 """Tests for HTTP controllers."""
 
+import json
 from typing import Any, cast
 from unittest.mock import AsyncMock, Mock
 
@@ -449,6 +450,161 @@ class TestVoiceContextController:
         assert response.status == 400
 
 
+_UNAUTHORIZED_BODY = {"success": False, "code": "unauthorized", "message": "unauthorized"}
+
+
+def _voice_context_request(*, member_id: str | None = "345678", headers: dict[str, str] | None = None) -> Mock:
+    request = Mock(spec=web.Request)
+    request.query = {} if member_id is None else {"member_id": member_id}
+    request.headers = headers or {}
+    return request
+
+
+@pytest.mark.asyncio
+class TestVoiceContextAuthentication:
+    @pytest.mark.parametrize(
+        "headers",
+        [
+            {},
+            {"X-Bot-Token": "wrong"},
+            {"Authorization": "Bearer wrong"},
+            {"Authorization": "Basic secret"},
+            {"X-Bot-Token": "s\u00e9cret"},
+        ],
+    )
+    async def test_missing_or_wrong_token_is_rejected_without_a_lookup(self, headers):
+        use_case = Mock(spec=GetCurrentVoiceContextUseCase)
+        use_case.execute = AsyncMock()
+        controller = VoiceContextController(use_case, auth_token="secret")
+
+        response = await controller.handle(_voice_context_request(headers=headers))
+
+        assert response.status == 401
+        assert json.loads(cast(str, response.text)) == _UNAUTHORIZED_BODY
+        use_case.execute.assert_not_awaited()
+
+    @pytest.mark.parametrize("headers", [{"X-Bot-Token": "secret"}, {"Authorization": "Bearer secret"}])
+    async def test_valid_token_returns_the_voice_context(self, mock_channel_repository, headers):
+        controller = VoiceContextController(GetCurrentVoiceContextUseCase(mock_channel_repository), auth_token="secret")
+
+        response = await controller.handle(_voice_context_request(headers=headers))
+
+        assert response.status == 200
+        assert "Mock Guild" in response.text
+        assert "Mock Voice" in response.text
+
+    async def test_rejection_does_not_depend_on_whether_the_member_is_in_voice(self, mock_channel_repository):
+        from tests.conftest import MockVoiceChannelRepository
+
+        responses = []
+        for repository in (mock_channel_repository, MockVoiceChannelRepository(return_none=True)):
+            controller = VoiceContextController(GetCurrentVoiceContextUseCase(repository), auth_token="secret")
+            responses.append(await controller.handle(_voice_context_request()))
+
+        assert [response.status for response in responses] == [401, 401]
+        assert responses[0].body == responses[1].body
+
+    async def test_missing_member_id_without_a_token_is_401_not_400(self, mock_channel_repository):
+        controller = VoiceContextController(GetCurrentVoiceContextUseCase(mock_channel_repository), auth_token="secret")
+
+        response = await controller.handle(_voice_context_request(member_id=None))
+
+        assert response.status == 401
+
+    async def test_no_configured_token_answers_without_one(self, mock_channel_repository):
+        controller = VoiceContextController(GetCurrentVoiceContextUseCase(mock_channel_repository), auth_token=None)
+
+        response = await controller.handle(_voice_context_request())
+
+        assert response.status == 200
+        assert "Mock Guild" in response.text
+
+
+@pytest.mark.asyncio
+class TestVoiceContextRateLimit:
+    @staticmethod
+    def _controller(repository, *, limit: int, auth_token: str | None = "secret", rate_limiter=None):
+        return VoiceContextController(
+            GetCurrentVoiceContextUseCase(repository),
+            rate_limiter=rate_limiter or InMemoryRateLimiter(clock=lambda: 100.0),
+            rate_limit_max_requests=limit,
+            rate_limit_window_seconds=10,
+            auth_token=auth_token,
+        )
+
+    async def test_different_member_ids_share_one_allowance(self, mock_channel_repository):
+        controller = self._controller(mock_channel_repository, limit=8)
+
+        responses = [
+            await controller.handle(_voice_context_request(member_id=str(member_id), headers={"X-Bot-Token": "secret"}))
+            for member_id in range(1, 10)
+        ]
+
+        assert [response.status for response in responses] == [200] * 8 + [429]
+        assert json.loads(cast(str, responses[-1].text)) == {
+            "success": False,
+            "code": "rate_limited",
+            "message": "rate limit exceeded; retry after 10 seconds",
+        }
+
+    async def test_both_header_forms_share_one_allowance(self, mock_channel_repository):
+        controller = self._controller(mock_channel_repository, limit=1)
+
+        first = await controller.handle(_voice_context_request(headers={"X-Bot-Token": "secret"}))
+        second = await controller.handle(_voice_context_request(headers={"Authorization": "Bearer secret"}))
+
+        assert (first.status, second.status) == (200, 429)
+
+    async def test_without_a_configured_token_made_up_tokens_do_not_get_new_allowances(self, mock_channel_repository):
+        controller = self._controller(mock_channel_repository, limit=1, auth_token=None)
+
+        first = await controller.handle(_voice_context_request(headers={"X-Bot-Token": "one"}))
+        second = await controller.handle(_voice_context_request(headers={"X-Bot-Token": "two"}))
+
+        assert (first.status, second.status) == (200, 429)
+
+    async def test_unauthorized_requests_do_not_consume_the_allowance(self, mock_channel_repository):
+        controller = self._controller(mock_channel_repository, limit=1)
+
+        rejected = await controller.handle(_voice_context_request(headers={"X-Bot-Token": "wrong"}))
+        accepted = await controller.handle(_voice_context_request(headers={"X-Bot-Token": "secret"}))
+
+        assert (rejected.status, accepted.status) == (401, 200)
+
+    async def test_limit_of_zero_never_limits(self, mock_channel_repository):
+        controller = self._controller(mock_channel_repository, limit=0)
+
+        statuses = {
+            (await controller.handle(_voice_context_request(headers={"X-Bot-Token": "secret"}))).status
+            for _ in range(20)
+        }
+
+        assert statuses == {200}
+
+    async def test_exhausting_it_leaves_the_speak_allowance_untouched(self, mock_channel_repository):
+        rate_limiter = InMemoryRateLimiter(clock=lambda: 100.0)
+        voice_context = self._controller(mock_channel_repository, limit=1, rate_limiter=rate_limiter)
+        use_case = Mock(spec=SpeakTextUseCase)
+        use_case.execute = AsyncMock(return_value=SpeakTextResult(success=True, code="queued", queued=True, position=0))
+        speak = SpeakController(
+            use_case,
+            rate_limiter=rate_limiter,
+            rate_limit_max_requests=1,
+            rate_limit_window_seconds=10,
+            auth_token="secret",
+        )
+        await voice_context.handle(_voice_context_request(headers={"X-Bot-Token": "secret"}))
+        limited = await voice_context.handle(_voice_context_request(headers={"X-Bot-Token": "secret"}))
+        speak_request = Mock(spec=web.Request)
+        speak_request.headers = {"X-Bot-Token": "secret"}
+        speak_request.json = AsyncMock(return_value={"text": "hello", "member_id": "345678"})
+
+        response = await speak.handle(speak_request)
+
+        assert limited.status == 429
+        assert response.status == 200
+
+
 class _FakeSpan:
     def set_attribute(self, key, value):
         del key, value
@@ -890,6 +1046,21 @@ class TestBearerTokenParsing:
 
         # Truthy, so it is rejected downstream by the digest comparison.
         assert controller._presented_token({"Authorization": "Bearer    "}) == "   "
+
+    @pytest.mark.parametrize("presented", ["s\u00e9cret", "secret\udcff"])
+    async def test_non_ascii_token_is_rejected_not_a_server_error(self, presented):
+        """aiohttp decodes header bytes with surrogateescape, so both forms can arrive.
+
+        `hmac.compare_digest` raises TypeError on non-ASCII str, which would
+        answer a wrong token with 500.
+        """
+        controller = SpeakController(Mock(spec=SpeakTextUseCase), auth_token="secret")
+        request = Mock(spec=web.Request)
+        request.headers = {"X-Bot-Token": presented}
+
+        response = await controller.handle(request)
+
+        assert response.status == 401
 
     async def test_lowercase_bearer_scheme_is_accepted(self):
         """RFC 7235 makes the scheme case-insensitive."""

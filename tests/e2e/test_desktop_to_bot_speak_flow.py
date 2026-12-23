@@ -6,11 +6,47 @@ import pytest
 from aiohttp import web
 
 from src.application.dto import SPEAK_RESULT_QUEUED, SpeakTextResult
-from src.application.use_cases import SpeakTextUseCase
+from src.application.use_cases import GetCurrentVoiceContextUseCase, SpeakTextUseCase
 from src.desktop.config.desktop_config import DesktopAppConfig
 from src.desktop.services.discord_bot_client import HttpDiscordBotClient
 from src.infrastructure.http.server import HTTPServer
-from src.presentation.http_controllers import SpeakController
+from src.infrastructure.rate_limiting import InMemoryRateLimiter
+from src.presentation.http_controllers import SpeakController, VoiceContextController
+
+
+@pytest.mark.asyncio
+async def test_desktop_voice_context_check_authenticates_against_a_local_bot(mock_channel_repository):
+    controller = VoiceContextController(
+        GetCurrentVoiceContextUseCase(mock_channel_repository),
+        rate_limiter=InMemoryRateLimiter(),
+        rate_limit_max_requests=8,
+        rate_limit_window_seconds=10,
+        auth_token="e2e-token",
+    )
+    http_server = HTTPServer(speak_handler=AsyncMock(), voice_context_handler=controller.handle, port=0)
+    runner = web.AppRunner(http_server._build_app())
+    await runner.setup()
+    site = web.TCPSite(runner, "127.0.0.1", 0)
+
+    try:
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+
+        config = DesktopAppConfig.create_default()
+        config.discord.bot_url = f"http://127.0.0.1:{port}"
+        config.discord.member_id = "345678"
+        config.discord.speak_token = "e2e-token"
+        accepted = await asyncio.to_thread(HttpDiscordBotClient(config).fetch_voice_context)
+
+        config.discord.speak_token = "stale-token"
+        rejected = await asyncio.to_thread(HttpDiscordBotClient(config).fetch_voice_context)
+
+        assert accepted.success is True
+        assert accepted.message == "Detected channel: Mock Guild / Mock Voice"
+        assert rejected.success is False
+        assert "rejected the speak token" in rejected.message
+    finally:
+        await runner.cleanup()
 
 
 @pytest.mark.asyncio
