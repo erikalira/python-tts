@@ -13,22 +13,27 @@ from src.infrastructure.http.server import HTTPServer
 async def test_http_server_exposes_health_version_and_about_routes():
     speak_handler = AsyncMock()
     voice_context_handler = AsyncMock()
+    voices_handler = AsyncMock()
     server = HTTPServer(
         speak_handler=speak_handler,
         voice_context_handler=voice_context_handler,
+        voices_handler=voices_handler,
         port=10000,
         observability_snapshot_provider=lambda: {"status": "enabled", "total_requests": 3},
         readiness_provider=AsyncMock(return_value={"status": "ready", "dependencies": []}),
     )
 
     app = server._build_app()
-    for path in ("/health", "/ready", "/observability", "/version", "/about", "/voice-context"):
+    for path in ("/health", "/ready", "/observability", "/version", "/about", "/voice-context", "/voices"):
         request = make_mocked_request("GET", path, app=app)
         match_info = await app.router.resolve(request)
         response = await match_info.handler(request)
 
         if path == "/voice-context":
             voice_context_handler.assert_awaited_once_with(request)
+            continue
+        if path == "/voices":
+            voices_handler.assert_awaited_once_with(request)
             continue
 
         assert response.status == 200
@@ -55,6 +60,7 @@ async def test_http_server_routes_speak_to_controller():
     server = HTTPServer(
         speak_handler=speak_handler,
         voice_context_handler=voice_context_handler,
+        voices_handler=AsyncMock(),
         port=10000,
     )
 
@@ -72,6 +78,7 @@ def test_http_server_configures_max_request_body_size():
     server = HTTPServer(
         speak_handler=AsyncMock(),
         voice_context_handler=AsyncMock(),
+        voices_handler=AsyncMock(),
         port=10000,
         max_request_body_bytes=2048,
     )
@@ -86,6 +93,7 @@ async def test_http_server_applies_cors_headers_for_allowed_origin():
     server = HTTPServer(
         speak_handler=AsyncMock(),
         voice_context_handler=AsyncMock(),
+        voices_handler=AsyncMock(),
         port=10000,
         cors_allowed_origins=("http://localhost:5173",),
     )
@@ -110,6 +118,7 @@ async def test_http_server_does_not_apply_cors_headers_for_unlisted_origin():
     server = HTTPServer(
         speak_handler=AsyncMock(),
         voice_context_handler=AsyncMock(),
+        voices_handler=AsyncMock(),
         port=10000,
         cors_allowed_origins=("http://localhost:5173",),
     )
@@ -131,6 +140,7 @@ async def test_http_server_rejects_speak_preflight_for_unlisted_origin():
     server = HTTPServer(
         speak_handler=AsyncMock(),
         voice_context_handler=AsyncMock(),
+        voices_handler=AsyncMock(),
         port=10000,
         cors_allowed_origins=("http://localhost:5173",),
     )
@@ -154,6 +164,7 @@ async def test_http_server_returns_disabled_observability_when_provider_is_missi
     server = HTTPServer(
         speak_handler=AsyncMock(),
         voice_context_handler=AsyncMock(),
+        voices_handler=AsyncMock(),
         port=10000,
     )
 
@@ -172,6 +183,7 @@ async def test_http_server_returns_503_when_readiness_provider_is_missing():
     server = HTTPServer(
         speak_handler=AsyncMock(),
         voice_context_handler=AsyncMock(),
+        voices_handler=AsyncMock(),
         port=10000,
     )
 
@@ -190,6 +202,7 @@ async def test_http_server_returns_503_when_readiness_provider_reports_not_ready
     server = HTTPServer(
         speak_handler=AsyncMock(),
         voice_context_handler=AsyncMock(),
+        voices_handler=AsyncMock(),
         port=10000,
         readiness_provider=AsyncMock(
             return_value={
@@ -237,6 +250,7 @@ async def test_unhandled_handler_exception_does_not_leak_internals(asyncio_debug
     server = HTTPServer(
         speak_handler=exploding_handler,
         voice_context_handler=exploding_handler,
+        voices_handler=exploding_handler,
         port=0,
         host="127.0.0.1",
     )

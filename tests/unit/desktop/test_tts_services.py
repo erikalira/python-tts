@@ -270,7 +270,7 @@ def test_http_discord_bot_client_sends_speak_token_on_voice_context(monkeypatch,
 @pytest.mark.parametrize(
     ("status_code", "code", "expected_message"),
     [
-        (401, "unauthorized", "The bot rejected the speak token. Check BOT_SPEAK_TOKEN in the Desktop App."),
+        (401, "unauthorized", "The bot rejected the speak token. Check the bot token in the Desktop App settings."),
         (429, "rate_limited", "Too many channel detection requests. Wait a few seconds and try again."),
     ],
 )

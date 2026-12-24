@@ -1,6 +1,19 @@
 # TODO
 
-## Branch `fix/voice-context-auth` (release 1.6.0)
+## Branch `feat/desktop-fish-voices` (release 1.6.0)
+
+Change: `openspec/changes/desktop-fish-voices-and-unblock/`.
+
+- [x] Run `uv lock` (adds `keyring`) and commit `uv.lock`. Until then
+      `uv sync --locked` fails: the image build and the test, security, release and
+      Windows build workflows.
+- [ ] Build the `.exe` on Windows and run task 5.3.
+- [ ] Delete older locally built `.exe` files (they contain `.env`); rotate its
+      secrets if one was shared.
+- [ ] Step 6.4 below must copy the Caddyfile from a commit that has `/voices`
+      (copy again if already done), then check `/voices` answers `401`.
+
+## Branch `fix/voice-context-auth` (merged, release 1.6.0)
 
 Change: `openspec/changes/protect-voice-context-endpoint/`. Task numbers refer to
 its `tasks.md`; commands are in `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md`.
@@ -8,21 +21,21 @@ its `tasks.md`; commands are in `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md`.
 Before merge:
 
 - [ ] 6.3 Run "Check the change locally first" on a machine with Docker: the
-  `502` entries are present and there are zero `redaction-check-dummy` matches
-  in both logs. CI runs `caddy validate`, not this redaction check.
+      `502` entries are present and there are zero `redaction-check-dummy` matches
+      in both logs. CI runs `caddy validate`, not this redaction check.
 - [ ] Open the PR and mention that `b2a4466` also carries unrelated tooling
-  files (canonkit skill refresh, `graphify-out/GRAPH_REPORT.md`).
+      files (canonkit skill refresh, `graphify-out/GRAPH_REPORT.md`).
 
 After merge, in this order:
 
 - [ ] Release from a clean `main`: `./scripts/deploy/release.sh v1.6.0`, and
-  ship the Desktop App build of the same version (older builds lose channel
-  detection).
+      ship the Desktop App build of the same version (older builds lose channel
+      detection).
 - [ ] 6.4 Copy the Caddyfile to the host (a release does not ship it), recreate
-  Caddy, purge the old access logs and verify with a dummy token.
+      Caddy, purge the old access logs and verify with a dummy token.
 - [ ] 6.5 Only after 6.4: rotate `BOT_SPEAK_TOKEN` in the bot and the Desktop App.
 - [ ] 5.3 Check `/voice-context` in production: `401` without the token, `200`
-  or `404` with it.
+      or `404` with it.
 
 To close the change:
 

@@ -55,7 +55,7 @@ def test_configuration_repository_save_and_load_roundtrip(tmp_path):
     config.hotkey.trigger_close = "]"
     config.interface.local_tts_enabled = True
 
-    assert repo.save(config) is True
+    assert repo.save(config).file_saved is True
 
     saved_data = json.loads(config_file.read_text(encoding="utf-8"))
     assert saved_data["discord_member_id"] == "123"
@@ -83,7 +83,7 @@ def test_configuration_repository_returns_defaults_on_invalid_json(caplog, tmp_p
     assert "Failed to load configuration" in caplog.text
 
 
-def test_environment_updater_sets_expected_variables(monkeypatch):
+def test_environment_updater_sets_expected_variables_and_never_the_token(monkeypatch):
     config = DesktopAppConfig.create_default()
     config.discord.bot_url = get_default_discord_bot_url()
     config.discord.member_id = "99"
@@ -100,7 +100,7 @@ def test_environment_updater_sets_expected_variables(monkeypatch):
     assert config.discord.bot_url == get_default_discord_bot_url()
     assert os.environ["DISCORD_BOT_URL"] == get_default_discord_bot_url()
     assert os.environ["DISCORD_MEMBER_ID"] == "99"
-    assert os.environ["BOT_SPEAK_TOKEN"] == "secret-token"
+    assert "BOT_SPEAK_TOKEN" not in os.environ
 
 
 def test_environment_updater_removes_optional_identifiers_when_missing(monkeypatch):

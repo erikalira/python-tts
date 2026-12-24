@@ -1,5 +1,6 @@
 """Composition root for the Desktop App."""
 
+from ..adapters.credential_store import WindowsCredentialBotTokenStore
 from ..adapters.keyboard_backend import KeyboardHookBackend
 from ..adapters.local_tts import Pyttsx3Adapter
 from ..adapters.system_tray import create_system_tray_icon
@@ -54,7 +55,7 @@ def create_desktop_application() -> DesktopApp:
         )
 
     return DesktopApp(
-        config_repository=ConfigurationRepository(),
+        config_repository=ConfigurationRepository(token_store=WindowsCredentialBotTokenStore()),
         config_service=ConfigurationService(prefer_gui=True),
         tts_processor_factory=build_tts_processor,
         hotkey_manager_factory=build_hotkey_manager,

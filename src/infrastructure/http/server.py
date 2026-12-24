@@ -31,6 +31,7 @@ class HTTPServer:
         self,
         speak_handler: RequestHandler,
         voice_context_handler: RequestHandler,
+        voices_handler: RequestHandler,
         port: int,
         host: str = "127.0.0.1",
         observability_snapshot_provider: ObservabilitySnapshotProvider | None = None,
@@ -44,11 +45,13 @@ class HTTPServer:
         Args:
             speak_handler: Handler for /speak endpoint
             voice_context_handler: Handler for /voice-context endpoint
+            voices_handler: Handler for /voices endpoint
             port: Port to listen on
             host: Host interface to bind to
         """
         self._speak_handler = speak_handler
         self._voice_context_handler = voice_context_handler
+        self._voices_handler = voices_handler
         self._port = port
         self._host = host
         self._observability_snapshot_provider = observability_snapshot_provider
@@ -80,6 +83,7 @@ class HTTPServer:
         app.router.add_get("/version", self._version)
         app.router.add_get("/about", self._about)
         app.router.add_get("/voice-context", self._voice_context_handler)
+        app.router.add_get("/voices", self._voices_handler)
         app.router.add_options("/speak", self._speak_preflight)
         app.router.add_post("/speak", self._speak_handler)
         return app

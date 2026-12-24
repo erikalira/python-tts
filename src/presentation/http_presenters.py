@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import asdict
 
+from src.application.community_voices import CommunityVoice
 from src.application.dto import (
     SPEAK_RESULT_CROSS_GUILD_CHANNEL,
     SPEAK_RESULT_GENERATION_TIMEOUT,
@@ -22,6 +23,8 @@ from src.application.dto import (
     VOICE_CONTEXT_RESULT_MEMBER_REQUIRED,
     VOICE_CONTEXT_RESULT_NOT_IN_CHANNEL,
     BotVoiceContextResponseDTO,
+    BotVoiceSearchResponseDTO,
+    CommunityVoiceDTO,
     SpeakTextResult,
     VoiceContextResult,
 )
@@ -82,6 +85,46 @@ class HTTPSpeakPresenter:
     def get_rate_limit_status_code(self, result: RateLimitResult) -> int:
         del result
         return 429
+
+
+class HTTPVoiceSearchPresenter:
+    """Map community voice search outcomes to the HTTP JSON body."""
+
+    def voices_payload(self, voices: list[CommunityVoice]) -> dict:
+        return self._serialize(
+            BotVoiceSearchResponseDTO(
+                success=True,
+                code="ok",
+                voices=tuple(
+                    CommunityVoiceDTO(
+                        reference_id=voice.reference_id,
+                        title=voice.title,
+                        languages=voice.languages,
+                        use_count=voice.use_count,
+                        author=voice.author,
+                    )
+                    for voice in voices
+                ),
+            )
+        )
+
+    def unauthorized_payload(self) -> dict:
+        return self._error_payload("unauthorized", "unauthorized")
+
+    def rate_limited_payload(self, result: RateLimitResult) -> dict:
+        return self._error_payload("rate_limited", _rate_limit_message(result))
+
+    def unavailable_payload(self) -> dict:
+        return self._error_payload("voice_search_unavailable", "voice search is not configured on the bot")
+
+    def invalid_query_payload(self, message: str) -> dict:
+        return self._error_payload("invalid_query", message)
+
+    def _error_payload(self, code: str, message: str) -> dict:
+        return self._serialize(BotVoiceSearchResponseDTO(success=False, code=code, message=message))
+
+    def _serialize(self, response: BotVoiceSearchResponseDTO) -> dict:
+        return {key: value for key, value in asdict(response).items() if value is not None}
 
 
 class HTTPVoiceContextPresenter:

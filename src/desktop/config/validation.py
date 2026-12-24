@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Validation for Desktop App configuration."""
 
+from src.core.entities import normalize_fish_audio_reference_id
 from src.core.timeouts import (
     MAX_DESKTOP_HTTP_REQUEST_TIMEOUT_SECONDS,
     MIN_DESKTOP_HTTP_REQUEST_TIMEOUT_SECONDS,
@@ -19,6 +20,11 @@ class ConfigurationValidator:
 
         if config.discord.member_id and not config.discord.member_id.isdigit():
             errors.append("Discord Member ID must contain only numbers")
+
+        if config.tts.engine == "fish-audio" and normalize_fish_audio_reference_id(config.tts.voice_id) is None:
+            errors.append(
+                "Fish Audio Voice ID must be 32 hexadecimal characters: search for a voice or paste its reference_id"
+            )
 
         if config.tts.rate < 50 or config.tts.rate > 500:
             errors.append("TTS Rate must be between 50 and 500 WPM")

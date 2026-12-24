@@ -12,6 +12,7 @@ from typing import Any, cast
 import discord
 from discord import app_commands
 
+from src.application.community_voices import NoCommunityVoiceDirectory
 from src.application.interface_language_preferences import InterfaceLanguagePreferenceRepository
 from src.application.stream_notifications import StreamNotificationRepository
 from src.application.tts_queue_orchestrator import TTSQueueOrchestrator
@@ -57,7 +58,7 @@ from src.infrastructure.twitch import TwitchStreamStatusProvider
 from src.presentation.discord_command_handlers import StreamCommandUseCases
 from src.presentation.discord_commands import DiscordCommands
 from src.presentation.discord_stream_announcer import DiscordStreamAnnouncer
-from src.presentation.http_controllers import SpeakController, VoiceContextController
+from src.presentation.http_controllers import SpeakController, VoiceContextController, VoiceSearchController
 
 from .settings import Config
 
@@ -171,6 +172,13 @@ class Container:
         )
         self.voice_context_controller = VoiceContextController(
             self.voice_context_use_case,
+            rate_limiter=self.rate_limiter,
+            rate_limit_max_requests=config.rate_limit_max_requests,
+            rate_limit_window_seconds=config.rate_limit_window_seconds,
+            auth_token=config.speak_auth_token,
+        )
+        self.voice_search_controller = VoiceSearchController(
+            self.community_voices or NoCommunityVoiceDirectory(),
             rate_limiter=self.rate_limiter,
             rate_limit_max_requests=config.rate_limit_max_requests,
             rate_limit_window_seconds=config.rate_limit_window_seconds,

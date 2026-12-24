@@ -18,6 +18,7 @@ from src.application.dto import (
     DesktopConfigurationSaveResultDTO,
 )
 
+from ..adapters.credential_store import WindowsCredentialBotTokenStore
 from ..adapters.keyboard_backend import KeyboardHookBackend
 from ..config.desktop_config import ConfigurationRepository, DesktopAppConfig
 from ..gui.configuration_service import ConfigurationService
@@ -81,6 +82,11 @@ class DesktopApp:
             cleanup_service=KeyboardCleanupService(),
         )
 
+    @staticmethod
+    def _build_default_config_repository() -> ConfigurationRepository:
+        """Build the default repository for direct DesktopApp construction."""
+        return ConfigurationRepository(token_store=WindowsCredentialBotTokenStore())
+
     def initialize(self) -> bool:
         """Initialize all Desktop App components."""
         if self._initialized:
@@ -88,7 +94,7 @@ class DesktopApp:
 
         try:
             if self._config_repository is None:
-                self._config_repository = ConfigurationRepository()
+                self._config_repository = self._build_default_config_repository()
             self._config = self._config_repository.load()
 
             if self._config_service is None:
@@ -114,7 +120,7 @@ class DesktopApp:
         if self._config_service is None:
             self._config_service = ConfigurationService(prefer_gui=True)
         if self._config_repository is None:
-            self._config_repository = ConfigurationRepository()
+            self._config_repository = self._build_default_config_repository()
         if self._configuration_coordinator is None:
             self._configuration_coordinator = DesktopConfigurationCoordinator(
                 config_service=self._config_service,
@@ -310,11 +316,9 @@ class DesktopApp:
             self._config.hotkey.keys,
         )
 
-    def _update_services_config(self) -> None:
-        """Update dependent services after configuration changes."""
-        if self._config is None:
-            logger.error("[DESKTOP_APP] Cannot update services without configuration")
-            return
+    def _update_services_config(self, config: DesktopAppConfig) -> None:
+        """Adopt the new configuration and update the services that depend on it."""
+        self._config = config
         (
             self._tts_processor,
             self._notification_service,
@@ -362,10 +366,10 @@ class DesktopApp:
             return
         updated_config, applied = self._ui_runtime_coordinator.handle_configure(
             ensure_action_coordinators=self._ensure_action_coordinators,
-            hotkey_manager=self._hotkey_manager,
+            get_hotkey_manager=lambda: self._hotkey_manager,
             get_configuration_coordinator=lambda: self._configuration_coordinator,
             current_config=self._config,
-            notification_service=self._notification_service,
+            get_notification_service=lambda: self._notification_service,
         )
         if applied and updated_config:
             self._config = updated_config

@@ -4,6 +4,17 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .contracts import CommunityVoiceDTO
+
+
+@dataclass(frozen=True)
+class DesktopVoiceSearchResultDTO:
+    """Outcome of a community voice search, with the message to show the user."""
+
+    success: bool
+    message: str
+    voices: tuple[CommunityVoiceDTO, ...] = ()
+
 
 @dataclass(frozen=True)
 class DesktopBotConnectionStatusDTO:
@@ -43,7 +54,11 @@ class DesktopBotVoiceContextResultDTO(DesktopBotActionResultDTO):
 
 @dataclass(frozen=True)
 class DesktopConfigurationSaveResultDTO:
-    """Structured result for Desktop App configuration saves from the main window."""
+    """Structured result for Desktop App configuration saves from the main window.
+
+    ``warning`` reports a part that failed while the rest was applied.
+    """
 
     success: bool
     message: str
+    warning: str | None = None

@@ -6,6 +6,7 @@ import pytest
 from aiohttp import web
 from aiohttp.test_utils import make_mocked_request
 
+from src.application.community_voices import CommunityVoice
 from src.application.dto import (
     SPEAK_RESULT_QUEUE_FULL,
     SPEAK_RESULT_QUEUED,
@@ -21,7 +22,7 @@ from src.desktop.config.desktop_config import DesktopAppConfig
 from src.desktop.services.discord_bot_client import DiscordBotHttpTransport, HttpDiscordBotClient
 from src.infrastructure.http.server import HTTPServer
 from src.infrastructure.rate_limiting import InMemoryRateLimiter
-from src.presentation.http_controllers import SpeakController, VoiceContextController
+from src.presentation.http_controllers import SpeakController, VoiceContextController, VoiceSearchController
 
 
 @pytest.mark.asyncio
@@ -146,6 +147,7 @@ async def test_health_and_readiness_contracts_are_json():
     server = HTTPServer(
         speak_handler=AsyncMock(),
         voice_context_handler=AsyncMock(),
+        voices_handler=AsyncMock(),
         port=10000,
         readiness_provider=AsyncMock(return_value={"status": "ready", "dependencies": []}),
     )
@@ -228,6 +230,7 @@ async def test_desktop_parses_bot_health_payload():
     server = HTTPServer(
         speak_handler=AsyncMock(),
         voice_context_handler=AsyncMock(),
+        voices_handler=AsyncMock(),
         port=10000,
         readiness_provider=AsyncMock(return_value={"status": "ready", "dependencies": []}),
     )
@@ -370,6 +373,93 @@ async def test_desktop_parses_voice_context_rate_limited_payload():
     assert parsed.success is False
     assert parsed.code == "rate_limited"
     assert parsed.message == "rate limit exceeded; retry after 10 seconds"
+
+
+_VOICE = CommunityVoice(
+    reference_id="0123456789abcdef0123456789abcdef",
+    title="Narrator",
+    languages=("en", "pt"),
+    use_count=42,
+    author="someone",
+)
+
+_VOICES_OK = {
+    "success": True,
+    "code": "ok",
+    "voices": [
+        {
+            "reference_id": "0123456789abcdef0123456789abcdef",
+            "title": "Narrator",
+            "languages": ["en", "pt"],
+            "use_count": 42,
+            "author": "someone",
+        }
+    ],
+}
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("path", "token", "available", "calls", "status", "body"),
+    [
+        ("/voices?query=narrator", "contract-token", True, 1, 200, _VOICES_OK),
+        (
+            "/voices?language=nope-nope",
+            "contract-token",
+            True,
+            1,
+            400,
+            {"success": False, "code": "invalid_query", "message": "language must be a tag such as 'pt' or 'pt-BR'"},
+        ),
+        (
+            "/voices?query=" + "a" * 101,
+            "contract-token",
+            True,
+            1,
+            400,
+            {"success": False, "code": "invalid_query", "message": "query must be at most 100 characters"},
+        ),
+        ("/voices", None, True, 1, 401, {"success": False, "code": "unauthorized", "message": "unauthorized"}),
+        (
+            "/voices",
+            "contract-token",
+            True,
+            2,
+            429,
+            {"success": False, "code": "rate_limited", "message": "rate limit exceeded; retry after 10 seconds"},
+        ),
+        (
+            "/voices",
+            "contract-token",
+            False,
+            1,
+            503,
+            {
+                "success": False,
+                "code": "voice_search_unavailable",
+                "message": "voice search is not configured on the bot",
+            },
+        ),
+    ],
+)
+async def test_voice_search_contract_payloads(path, token, available, calls, status, body):
+    directory = Mock()
+    directory.is_available = available
+    directory.search = AsyncMock(return_value=[_VOICE])
+    controller = VoiceSearchController(
+        directory,
+        auth_token="contract-token",
+        rate_limiter=InMemoryRateLimiter(clock=lambda: 100.0),
+        rate_limit_max_requests=1,
+        rate_limit_window_seconds=10,
+    )
+    headers = {"X-Bot-Token": token} if token else {}
+
+    for _ in range(calls):
+        response = await controller.handle(make_mocked_request("GET", path, headers=headers))
+
+    assert response.status == status
+    assert json.loads(response.text) == body
 
 
 def test_desktop_handles_non_json_error_body():

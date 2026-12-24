@@ -190,6 +190,33 @@ class BotErrorResponseDTO:
 
 
 @dataclass(frozen=True, slots=True)
+class CommunityVoiceDTO:
+    """Wire contract for one voice in a GET /voices response.
+
+    ``title``, ``languages`` and ``author`` are third-party text.
+    """
+
+    reference_id: str
+    title: str
+    languages: tuple[str, ...] = ()
+    use_count: int = 0
+    author: str = ""
+
+
+@dataclass(frozen=True, slots=True)
+class BotVoiceSearchResponseDTO:
+    """Wire contract for GET /voices responses.
+
+    A successful response carries ``voices``; a refused one carries ``message``.
+    """
+
+    success: bool
+    code: str
+    voices: tuple[CommunityVoiceDTO, ...] | None = None
+    message: str | None = None
+
+
+@dataclass(frozen=True, slots=True)
 class BotVoiceContextResponseDTO:
     """Wire contract for GET /voice-context responses."""
 

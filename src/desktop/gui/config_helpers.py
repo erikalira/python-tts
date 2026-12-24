@@ -3,7 +3,14 @@
 
 from dataclasses import replace
 
-from ..config.desktop_config import DesktopAppConfig
+from ..config.desktop_config import (
+    BotTokenEdit,
+    BotTokenOrigin,
+    DesktopAppConfig,
+    DiscordConfig,
+    normalize_bot_token,
+)
+from ..config.models import get_default_bot_speak_token
 
 
 def normalize_optional_text(value: str) -> str | None:
@@ -39,6 +46,28 @@ def validate_numeric_field(value: str, *, required: bool, required_message: str,
     return None
 
 
+def apply_bot_token_input(discord: DiscordConfig, *, entered: str, remove_stored: bool) -> DiscordConfig:
+    """Return ``discord`` carrying what the user asked to do with the token.
+
+    Raises ``ValueError`` (never quoting the token) for a malformed value or for
+    a new value together with removal.
+    """
+    token = normalize_bot_token(entered)
+    if token and remove_stored:
+        raise ValueError("Enter a new bot token or remove the stored one, not both")
+    if token:
+        return replace(discord, speak_token=token, speak_token_edit=BotTokenEdit.SET)
+    if remove_stored:
+        fallback = get_default_bot_speak_token()
+        return replace(
+            discord,
+            speak_token=fallback,
+            speak_token_origin=BotTokenOrigin.ENVIRONMENT if fallback else BotTokenOrigin.NONE,
+            speak_token_edit=BotTokenEdit.CLEAR,
+        )
+    return replace(discord, speak_token_edit=BotTokenEdit.UNCHANGED)
+
+
 def build_updated_config(
     current_config: DesktopAppConfig,
     *,
@@ -53,13 +82,23 @@ def build_updated_config(
     show_notifications: bool | None = None,
     console_logs: bool | None = None,
     local_tts_enabled: bool | None = None,
+    use_discord_voice: bool | None = None,
+    bot_token_input: str = "",
+    remove_stored_bot_token: bool = False,
 ) -> DesktopAppConfig:
-    """Create a new config with the provided updated values."""
+    """Create a new config with the provided updated values.
+
+    The token inputs default to "leave the stored token alone".
+    """
+    discord = apply_bot_token_input(
+        current_config.discord, entered=bot_token_input, remove_stored=remove_stored_bot_token
+    )
     return DesktopAppConfig(
         discord=replace(
-            current_config.discord,
-            member_id=current_config.discord.member_id if member_id is None else member_id,
-            bot_url=current_config.discord.bot_url if bot_url is None else bot_url,
+            discord,
+            member_id=discord.member_id if member_id is None else member_id,
+            bot_url=discord.bot_url if bot_url is None else bot_url,
+            use_discord_voice=discord.use_discord_voice if use_discord_voice is None else use_discord_voice,
         ),
         tts=replace(
             current_config.tts,

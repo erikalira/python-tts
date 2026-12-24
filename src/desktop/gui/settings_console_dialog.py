@@ -2,10 +2,17 @@
 
 from __future__ import annotations
 
+import getpass
+
 from src.application.tts_voice_catalog import TTSCatalog
 from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
 
-from ..config.desktop_config import ConfigurationValidator, DesktopAppConfig
+from ..config.desktop_config import (
+    ConfigurationValidator,
+    DesktopAppConfig,
+    InvalidBotTokenError,
+    normalize_bot_token,
+)
 from .config_dialog_contracts import ConfigInterface
 from .config_helpers import build_updated_config, prompt_numeric_input, resolve_text_value
 
@@ -28,13 +35,15 @@ class ConsoleConfig(ConfigInterface):
             "Discord User ID must contain only numbers!",
         )
         bot_url = resolve_text_value(input(f"Bot URL [{config.discord.bot_url}]: "), config.discord.bot_url)
+        bot_token_input, remove_stored_bot_token = self._prompt_bot_token(config)
 
         print("\nAvailable TTS engines:")
         print("1. gtts (Google TTS)")
         print("2. pyttsx3 (local)")
         print("3. edge-tts (neural voices)")
+        print("4. fish-audio (paste a voice reference_id as Voice ID)")
         while True:
-            choice = input(f"Choose [1-3, current: {config.tts.engine}]: ").strip()
+            choice = input(f"Choose [1-4, current: {config.tts.engine}]: ").strip()
             if not choice:
                 engine = config.tts.engine
                 break
@@ -46,6 +55,9 @@ class ConsoleConfig(ConfigInterface):
                 break
             if choice == "3":
                 engine = "edge-tts"
+                break
+            if choice == "4":
+                engine = "fish-audio"
                 break
             print("Invalid option!")
 
@@ -67,6 +79,20 @@ class ConsoleConfig(ConfigInterface):
                 print("Speed must be between 50 and 400!")
             except ValueError:
                 print("Speed must be a number!")
+
+        while True:
+            answer = (
+                input(
+                    "Use the voice configured in Discord instead of the one above? "
+                    f"[y/n, current: {'y' if config.discord.use_discord_voice else 'n'}]: "
+                )
+                .strip()
+                .lower()
+            )
+            if answer in {"", "y", "n"}:
+                use_discord_voice = config.discord.use_discord_voice if not answer else answer == "y"
+                break
+            print("Invalid option!")
 
         print("\nLocal voice in the Windows app:")
         print("1. Disabled (recommended: use only the Discord bot)")
@@ -108,6 +134,9 @@ class ConsoleConfig(ConfigInterface):
             trigger_open=trigger_open,
             trigger_close=trigger_close,
             local_tts_enabled=local_tts_enabled,
+            use_discord_voice=use_discord_voice,
+            bot_token_input=bot_token_input,
+            remove_stored_bot_token=remove_stored_bot_token,
         )
 
         is_valid, errors = ConfigurationValidator.validate(new_config)
@@ -119,6 +148,18 @@ class ConsoleConfig(ConfigInterface):
         for error in errors:
             print(f"   - {error}")
         return None
+
+    def _prompt_bot_token(self, config: DesktopAppConfig) -> tuple[str, bool]:
+        """Return the new token (blank keeps it) and whether to remove the stored one."""
+        print(f"\nBot token in use: {config.discord.speak_token_origin.value}. It is sent to the Bot URL.")
+        while True:
+            entered = getpass.getpass("New bot token [Enter keeps it, '-' removes the stored one]: ").strip()
+            if entered == "-":
+                return "", True
+            try:
+                return normalize_bot_token(entered) or "", False
+            except InvalidBotTokenError as exc:
+                print(exc)
 
     def _prompt_voice_option(self, engine: str, config: DesktopAppConfig):
         options = [option for option in self._tts_catalog.list_voice_options() if option.engine == engine]

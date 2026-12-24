@@ -1,5 +1,6 @@
 from unittest.mock import Mock
 
+from src.desktop.adapters.credential_store import WindowsCredentialBotTokenStore
 from src.desktop.app import bootstrap
 from src.desktop.app.desktop_app import DesktopApp
 from src.desktop.config.desktop_config import DesktopAppConfig
@@ -10,7 +11,8 @@ def test_create_desktop_application_wires_desktop_dependencies(monkeypatch):
     config_service = Mock(name="config_service")
 
     class FakeConfigurationRepository:
-        def __new__(cls):
+        def __new__(cls, token_store):
+            assert isinstance(token_store, WindowsCredentialBotTokenStore)
             return config_repository
 
     class FakeConfigurationService:

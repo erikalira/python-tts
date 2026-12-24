@@ -1,6 +1,8 @@
 from types import SimpleNamespace
 from unittest.mock import Mock
 
+import pytest
+
 from src.application.desktop_bot import DesktopBotActionResult, DesktopBotVoiceContextResult
 from src.desktop.config.desktop_config import DesktopAppConfig
 from src.desktop.gui.main_window import DesktopAppMainWindow
@@ -162,6 +164,36 @@ def test_main_window_handle_save_uses_typed_save_result():
     assert window.config is new_config
     assert window._status_var.get() == "OK: Configuration applied successfully"
     assert window._status_label.fg == SUCCESS_COLOR
+
+
+@pytest.mark.parametrize("warning", [None, "The token was not saved"])
+def test_main_window_handle_save_reports_a_token_warning(monkeypatch, warning):
+    showerror = Mock()
+    monkeypatch.setattr("src.desktop.gui.tk_support.messagebox", SimpleNamespace(showerror=showerror))
+    window = build_main_window()
+    new_config = DesktopAppConfig.create_default()
+    new_config.discord.bot_url = "http://bot"
+    new_config.discord.member_id = "123"
+    window._build_config_from_form = Mock(return_value=new_config)
+    window._on_save = Mock(return_value=DesktopConfigurationSaveResult(success=True, message="Saved", warning=warning))
+    window._config_form = Mock()
+    window._status_var = DummyVar()
+    window._status_label = DummyLabel()
+    window._config_var = DummyVar()
+    window._config_label = DummyLabel()
+    window.push_log = Mock()
+
+    window._handle_save()
+
+    window._config_form.show_saved_token_state.assert_called_once_with(new_config, keep_input=warning is not None)
+    if warning:
+        showerror.assert_called_once_with("Bot token", warning)
+        assert window._status_var.get().endswith(warning)
+        assert window._status_label.fg == ERROR_COLOR
+    else:
+        showerror.assert_not_called()
+        assert window._status_var.get() == "OK: Saved"
+        assert window._status_label.fg == SUCCESS_COLOR
 
 
 def test_main_window_clear_logs_resets_widget_and_pushes_log(monkeypatch):

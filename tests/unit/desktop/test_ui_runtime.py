@@ -90,10 +90,10 @@ def test_ui_runtime_coordinator_handle_configure_focuses_existing_window():
 
     updated_config, applied = coordinator.handle_configure(
         ensure_action_coordinators=Mock(),
-        hotkey_manager=Mock(),
+        get_hotkey_manager=Mock(),
         get_configuration_coordinator=Mock(),
         current_config=Mock(),
-        notification_service=Mock(),
+        get_notification_service=Mock(),
     )
 
     assert (updated_config, applied) == (None, False)

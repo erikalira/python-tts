@@ -61,15 +61,7 @@ Write-Host "Cleanup completed" -ForegroundColor Green
 # Prepare PyInstaller arguments - simplified for Windows
 Write-Host "`nPreparing build configuration..." -ForegroundColor Yellow
 
-# Get absolute path to .env file
-$EnvFilePath = Resolve-Path ".env" -ErrorAction SilentlyContinue
-if (-not $EnvFilePath) {
-    Write-Host "Warning: .env file not found, skipping data addition" -ForegroundColor Yellow
-    $AddDataArg = $null
-} else {
-    $AddDataArg = "--add-data", "$EnvFilePath;."
-}
-
+# Never package .env: it holds secrets, and anyone given the executable could read them.
 $PyInstallerArgs = @(
     "--name", $AppName,
     "--onefile", 
@@ -79,10 +71,6 @@ $PyInstallerArgs = @(
     "--specpath", $BuildPath
 )
 
-if ($AddDataArg) {
-    $PyInstallerArgs += $AddDataArg
-}
-
 $PyInstallerArgs += @(
     "--hidden-import", "keyboard",
     "--hidden-import", "pystray",
@@ -90,6 +78,9 @@ $PyInstallerArgs += @(
     "--hidden-import", "pyttsx3",
     "--hidden-import", "gtts",
     "--hidden-import", "requests",
+    "--hidden-import", "keyring.backends.Windows",
+    "--hidden-import", "win32ctypes.pywin32.pywintypes",
+    "--hidden-import", "win32ctypes.pywin32.win32cred",
     "--hidden-import", "tkinter",
     "--hidden-import", "tkinter.ttk",
     "--hidden-import", "tkinter.messagebox",

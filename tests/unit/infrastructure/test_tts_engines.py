@@ -740,7 +740,7 @@ class TestFishAudioIsAbsentFromCatalogAndDesktop:
         assert "fish-audio" not in engines
         assert {"gtts", "edge-tts"} <= engines
 
-    def test_desktop_engine_picker_excludes_fish_audio_even_if_catalogued(self):
+    def test_desktop_engine_picker_offers_fish_audio_once_even_if_catalogued(self):
         """The desktop list is a hardcoded order, not a mirror of the catalog."""
         from src.application.tts_voice_catalog import TTSVoiceOption
         from src.desktop.gui.settings_gui_dialog import GUIConfig
@@ -769,15 +769,20 @@ class TestFishAudioIsAbsentFromCatalogAndDesktop:
         # is the only collaborator _list_engine_values touches.
         object.__setattr__(dialog, "_tts_catalog", _CatalogWithFish())
 
-        assert "fish-audio" not in dialog._list_engine_values()
+        assert dialog._list_engine_values().count("fish-audio") == 1
 
-    def test_desktop_sources_never_reference_fish_audio(self):
-        """The Desktop App must not grow a path that needs a Fish credential."""
+    def test_desktop_sources_never_reach_fish_audio_directly(self):
+        """The Desktop App must not grow a path that needs a Fish credential.
+
+        It selects the engine and searches through the bot; the provider key,
+        endpoint and adapters stay on the bot side.
+        """
         desktop_root = Path(__file__).resolve().parents[3] / "src" / "desktop"
+        forbidden = ("FISH_AUDIO", "api.fish.audio", "FishAudio", "fish_audio_voice_directory")
         offenders = []
         for path in desktop_root.rglob("*.py"):
             text = path.read_text(encoding="utf-8")
-            if "FISH_AUDIO" in text or "fish-audio" in text or "FishAudio" in text:
+            if any(marker in text for marker in forbidden):
                 offenders.append(path.name)
 
         assert offenders == []

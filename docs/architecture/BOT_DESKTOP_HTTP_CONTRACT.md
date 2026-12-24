@@ -21,8 +21,8 @@ Browser CORS is explicit and disabled by default. Configure
 the bot HTTP API. Native Desktop App HTTP calls do not require CORS.
 
 Only `/speak` answers CORS preflight. When `BOT_SPEAK_TOKEN` is configured,
-browsers cannot call `/voice-context`: sending the token header needs a
-preflight, which would require an `OPTIONS` route for that endpoint.
+browsers cannot call `/voice-context` or `/voices`: sending the token header
+needs a preflight, which would require an `OPTIONS` route for those endpoints.
 
 ### `GET /health`
 
@@ -114,6 +114,108 @@ Known failure payloads:
   "message": "rate limit exceeded; retry after 10 seconds"
 }
 ```
+
+### `GET /voices`
+
+Purpose: search the Fish Audio public voice library for a client of the bot. The
+Fish Audio key stays in the bot.
+
+Query params, both optional:
+
+- `query`: text to search for, at most 100 characters. Without it the most used
+  voices are returned
+- `language`: narrows by voice language; when present it must fully match
+  `[A-Za-z]{2,3}(-[A-Za-z]{2,4})?`, so an empty value is refused
+
+Authentication:
+
+- the same token rule as `/speak`
+- without a configured token (loopback binds only) the route is open: a local web
+  page can send a simple `GET` and spend Fish Audio quota, bounded only by the
+  rate limit, although CORS stops it from reading the answer
+
+Rate limit:
+
+- `BOT_RATE_LIMIT_MAX_REQUESTS` per `BOT_RATE_LIMIT_WINDOW_SECONDS`, one
+  allowance per token (without a configured token, one anonymous allowance),
+  separate from `/speak` and `/voice-context`
+
+The bot checks, in this order, the token, the rate limit, the Fish Audio
+credential and the input, before it contacts the provider.
+
+Success payload, with at most 25 voices in the provider's order:
+
+```json
+{
+  "success": true,
+  "code": "ok",
+  "voices": [
+    {
+      "reference_id": "0123456789abcdef0123456789abcdef",
+      "title": "Narrator",
+      "languages": ["en", "pt"],
+      "use_count": 42,
+      "author": "someone"
+    }
+  ]
+}
+```
+
+`title`, `languages` and `author` are written by third parties; show them as
+plain text.
+
+An empty `voices` list is ambiguous: nothing matched, or Fish Audio failed or
+timed out. The provider's response body and error text are never returned.
+
+`400` (the message names the rejected field, never its value):
+
+```json
+{
+  "success": false,
+  "code": "invalid_query",
+  "message": "query must be at most 100 characters"
+}
+```
+
+```json
+{
+  "success": false,
+  "code": "invalid_query",
+  "message": "language must be a tag such as 'pt' or 'pt-BR'"
+}
+```
+
+`401`:
+
+```json
+{
+  "success": false,
+  "code": "unauthorized",
+  "message": "unauthorized"
+}
+```
+
+`429` (the number of seconds varies):
+
+```json
+{
+  "success": false,
+  "code": "rate_limited",
+  "message": "rate limit exceeded; retry after 10 seconds"
+}
+```
+
+`503`, when the bot has no Fish Audio key:
+
+```json
+{
+  "success": false,
+  "code": "voice_search_unavailable",
+  "message": "voice search is not configured on the bot"
+}
+```
+
+A bot older than this endpoint answers `404`.
 
 ### `POST /speak`
 

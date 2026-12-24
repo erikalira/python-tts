@@ -1,4 +1,6 @@
-from unittest.mock import Mock
+from unittest.mock import Mock, call
+
+import pytest
 
 from src.application.desktop_bot import (
     DESKTOP_BOT_TEST_MESSAGE,
@@ -19,7 +21,13 @@ from src.desktop.app.tts_runtime import (
     DesktopAppHotkeyHandler,
     DesktopAppTTSResultPresenter,
 )
-from src.desktop.config.desktop_config import DesktopAppConfig, get_default_discord_bot_url
+from src.desktop.config.desktop_config import (
+    BotTokenSaveResult,
+    ConfigurationSaveOutcome,
+    DesktopAppConfig,
+    describe_bot_token_failure,
+    get_default_discord_bot_url,
+)
 from src.desktop.results import DesktopConfigurationSaveResult
 from src.desktop.services.hotkey_services import HotkeyEvent
 
@@ -184,10 +192,101 @@ def test_desktop_app_update_services_config_rebuilds_hotkey_manager():
     app._notification_service = Mock()
     app._notification_service.is_available.return_value = False
 
-    app._update_services_config()
+    app._update_services_config(app._config)
 
     assert app._hotkey_manager is not None
     app._hotkey_manager.initialize.assert_called_once()
+
+
+def _stateful_hotkey_manager() -> Mock:
+    """A hotkey manager whose ``is_active`` follows ``start`` and ``stop``."""
+    manager = Mock()
+    manager.is_active.return_value = False
+    manager.start.side_effect = lambda: setattr(manager.is_active, "return_value", True) or True
+    manager.stop.side_effect = lambda: setattr(manager.is_active, "return_value", False)
+    return manager
+
+
+def test_tray_configure_leaves_only_the_rebuilt_services_in_use():
+    """Applying the settings replaces the hotkey manager and the notifier mid-flow."""
+    old_manager, new_manager = _stateful_hotkey_manager(), _stateful_hotkey_manager()
+    old_manager.start()
+    old_notifier, new_notifier = Mock(), Mock()
+    app = DesktopApp(
+        tts_processor_factory=lambda cfg: Mock(),
+        hotkey_manager_factory=lambda cfg: new_manager,
+        notification_service_factory=lambda cfg: new_notifier,
+    )
+    app._config = DesktopAppConfig.create_default()
+    updated_config = DesktopAppConfig.create_default()
+    updated_config.discord.member_id = "123"
+    app._config_repository = Mock()
+    app._config_service = Mock()
+    app._config_service.get_configuration.return_value = updated_config
+    app._tts_processor = Mock()
+    app._hotkey_manager = old_manager
+    app._notification_service = old_notifier
+
+    app._handle_configure()
+
+    assert app._hotkey_manager is new_manager
+    assert (old_manager.is_active(), new_manager.is_active()) == (False, True)
+    new_notifier.notify_success.assert_called_once()
+    old_notifier.notify_success.assert_not_called()
+
+
+@pytest.mark.parametrize("save_path", ["main_window", "tray"])
+def test_services_are_rebuilt_with_the_saved_configuration(save_path):
+    """The next speech request must use the new settings without a restart."""
+    built_with = []
+
+    def build_processor(config):
+        built_with.append(config)
+        return Mock()
+
+    app = DesktopApp(tts_processor_factory=build_processor, hotkey_manager_factory=lambda cfg: Mock())
+    app._config = DesktopAppConfig.create_default()
+    updated_config = DesktopAppConfig.create_default()
+    updated_config.discord.member_id = "123"
+    app._config_repository = Mock()
+    app._config_service = Mock()
+    app._config_service.get_configuration.return_value = updated_config
+    app._tts_processor = Mock()
+
+    if save_path == "main_window":
+        app._save_configuration_from_ui(updated_config)
+    else:
+        app._handle_configure()
+
+    assert built_with == [updated_config]
+    assert built_with[0] is updated_config
+
+
+@pytest.mark.parametrize("token_result", [BotTokenSaveResult.SAVE_FAILED, BotTokenSaveResult.REMOVE_FAILED])
+def test_token_failure_is_shown_on_every_save_path(token_result):
+    outcome = ConfigurationSaveOutcome(file_saved=True, token=token_result)
+    message = describe_bot_token_failure(token_result)
+    config = DesktopAppConfig.create_default()
+    config.discord.member_id = "123"
+    config_service = Mock()
+    config_service.get_configuration.return_value = config
+    application = Mock()
+    application.apply.return_value = outcome
+    application.validate.return_value = (True, [])
+    application.is_configured.return_value = False
+    coordinator = DesktopConfigurationCoordinator(config_service, application)
+    notify_error = Mock()
+    notify_success = Mock()
+
+    main_window = coordinator.save_from_ui(config)
+    coordinator.handle_initial_configuration(DesktopAppConfig.create_default())
+    coordinator.reconfigure(config, False, Mock(), notify_error=notify_error, notify_success=notify_success)
+
+    assert main_window.success is True
+    assert main_window.warning == message
+    assert config_service.show_warning.call_args_list == [call("Desktop App", message)] * 2
+    notify_error.assert_called_once_with("Desktop App", message)
+    notify_success.assert_not_called()
 
 
 def test_desktop_app_save_configuration_from_ui_applies_changes():

@@ -368,7 +368,11 @@ install -m 0644 /tmp/Caddyfile.new caddy/Caddyfile
 docker compose --env-file .env.runtime -f compose.yaml --profile https up -d --force-recreate --no-deps caddy
 docker compose --env-file .env.runtime -f compose.yaml --profile https ps caddy   # Up, not restarting
 curl -s -o /dev/null -w '%{http_code}\n' https://tts.example.com/health           # 200
+curl -s -o /dev/null -w '%{http_code}\n' 'https://tts.example.com/voices?query=a'  # 401; 404 = old Caddyfile or old bot
 ```
+
+Rolling the bot image back to 1.5.0 leaves `/voice-context` unauthenticated on
+the public proxy.
 
 To revert, `install -m 0644 caddy/Caddyfile.previous caddy/Caddyfile` and run the
 same `up -d --force-recreate` command. An image rollback does not touch this file.
@@ -682,13 +686,15 @@ Public `/speak` access is off by default.
 
 Caddy requests a Let's Encrypt certificate on first start, renews it, and keeps
 it in `/opt/python-tts/caddy/data`. The Desktop App then uses
-`DISCORD_BOT_URL=https://tts.example.com`. `BOT_SPEAK_TOKEN` guards `/speak` and
-`/voice-context` (`X-Bot-Token` header); Caddy adds transport security, not
+`DISCORD_BOT_URL=https://tts.example.com`. `BOT_SPEAK_TOKEN` guards `/speak`,
+`/voice-context` and `/voices` (`X-Bot-Token` header); Caddy adds transport security, not
 authentication. Caddy logs request headers, so the Caddyfile deletes
 `X-Bot-Token` from its logs (see
 [Updating the Caddyfile](#updating-the-caddyfile)).
 
-Only `/speak`, `/voice-context`, and `/health` are proxied. `/ready`,
+Only `/speak`, `/voice-context`, `/voices`, and `/health` are proxied. A host
+whose Caddyfile predates `/voices` answers `404` to Desktop App voice search over
+HTTPS until the file is updated. `/ready`,
 `/observability`, `/version`, and `/about` are reachable from the host only:
 they describe runtime internals and have no authentication.
 
