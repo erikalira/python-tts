@@ -530,6 +530,10 @@ class HttpDiscordBotClient:
             return _redirect_message(status_code)
         if status_code == 503 and "service suspended" in normalized_text:
             return "Bot returned HTTP 503: service is suspended or unavailable"
+        if status_code == 402:
+            # On /speak, 402 only means the monthly quota; the body says why.
+            reason = response_text or "monthly Fish Audio quota exceeded"
+            return f"{reason}. See /premium status in Discord."
         if response_text:
             return f"Bot returned HTTP {status_code}: {response_text}"
         return f"Bot returned HTTP {status_code}"

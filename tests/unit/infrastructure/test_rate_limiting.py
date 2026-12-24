@@ -54,6 +54,23 @@ def test_in_memory_rate_limiter_reopens_scope_after_window():
     assert result.allowed is True
 
 
+def test_in_memory_rate_limiter_prunes_each_scope_with_its_own_window():
+    current_time = 100.0
+
+    def clock() -> float:
+        return current_time
+
+    limiter = InMemoryRateLimiter(clock=clock)
+    long_window = RateLimitRequest(scope="discord:premium:user:2", limit=1, window_seconds=10)
+    short_window = RateLimitRequest(scope="discord:speak:guild:1:user:3", limit=1, window_seconds=1)
+
+    limiter.check(long_window)
+    current_time = 102.0
+    limiter.check(short_window)
+
+    assert limiter.check(long_window).allowed is False
+
+
 def test_in_memory_rate_limiter_evicts_expired_scopes():
     current_time = 100.0
 

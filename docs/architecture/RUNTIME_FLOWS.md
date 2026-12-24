@@ -81,6 +81,12 @@ Once the request reaches a use case in `src/application/`, the flow should be re
 3. `SpeakTextUseCase` in `src/application/` processes and queues the request
 4. Presentation maps the typed result back to Discord
 
+With the premium subscription on
+([ADR 0011](../adr/0011-premium-subscription-with-stripe.md)), `fish-audio` text
+is checked against the monthly quota before it is queued, debited just before
+synthesis and refunded if synthesis fails or is cancelled. The same applies to
+HTTP `/speak`.
+
 ### Bot stream notifications (bot runtime only)
 
 Per-server live-stream announcements. Off unless both `TWITCH_CLIENT_ID` and

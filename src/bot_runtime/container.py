@@ -14,6 +14,8 @@ from discord import app_commands
 
 from src.application.community_voices import NoCommunityVoiceDirectory
 from src.application.interface_language_preferences import InterfaceLanguagePreferenceRepository
+from src.application.premium_subscription import CachedEntitlement, CustomerStore, PremiumSubscriptionService
+from src.application.speech_quota import QuotaAdmission, QuotaLimits, SpeechQuotaService, UsageStore
 from src.application.stream_notifications import StreamNotificationRepository
 from src.application.tts_queue_orchestrator import TTSQueueOrchestrator
 from src.application.use_cases import (
@@ -44,18 +46,25 @@ from src.infrastructure.persistence.interface_language_preferences import (
     PostgreSQLInterfaceLanguagePreferenceRepository,
 )
 from src.infrastructure.persistence.postgres_storage import PostgreSQLConfigStorage
+from src.infrastructure.persistence.premium import (
+    JSONCustomerStore,
+    JSONUsageStore,
+    PostgreSQLCustomerStore,
+    PostgreSQLUsageStore,
+)
 from src.infrastructure.persistence.stream_notifications import (
     JSONStreamNotificationRepository,
     PostgreSQLStreamNotificationRepository,
 )
 from src.infrastructure.rate_limiting import InMemoryRateLimiter
 from src.infrastructure.runtime_observability import InMemoryBotRuntimeTelemetry
+from src.infrastructure.stripe_gateway import StripeSubscriptionGateway
 from src.infrastructure.tts.audio_cleanup import FileAudioCleanup
 from src.infrastructure.tts.engines import FishAudioSettings, RoutedTTSEngine
 from src.infrastructure.tts.fish_audio_voice_directory import FishAudioVoiceDirectory
 from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
 from src.infrastructure.twitch import TwitchStreamStatusProvider
-from src.presentation.discord_command_handlers import StreamCommandUseCases
+from src.presentation.discord_command_handlers import PremiumCommandUseCases, StreamCommandUseCases
 from src.presentation.discord_commands import DiscordCommands
 from src.presentation.discord_stream_announcer import DiscordStreamAnnouncer
 from src.presentation.http_controllers import SpeakController, VoiceContextController, VoiceSearchController
@@ -77,6 +86,8 @@ class Container:
     # keep the "feature off" state valid for every code path that reads them.
     stream_poller: StreamPoller | None = None
     stream_providers: Mapping[str, TwitchStreamStatusProvider] = MappingProxyType({})
+    # Present only when Stripe is configured.
+    subscription_gateway: StripeSubscriptionGateway | None = None
 
     def __init__(self, config: Config) -> None:
         self.config = config
@@ -114,6 +125,8 @@ class Container:
         self.runtime_telemetry = InMemoryBotRuntimeTelemetry()
         self.rate_limiter = InMemoryRateLimiter()
         self.voice_channel_resolution = VoiceChannelResolutionService(self.voice_channel_repository)
+        premium = self._build_premium(config)
+        quota = premium.quota if premium is not None else None
         self.tts_queue_orchestrator = TTSQueueOrchestrator(
             tts_engine=self.tts_engine,
             config_repository=self.config_repository,
@@ -124,6 +137,7 @@ class Container:
             playback_timeout_seconds=config.tts_playback_timeout_seconds,
             telemetry=self.runtime_telemetry,
             otel_runtime=self.otel_runtime,
+            quota=quota,
         )
         self.queue_worker: Any = BotQueueWorker(
             audio_queue=self.audio_queue,
@@ -151,6 +165,7 @@ class Container:
             queue_runtime_is_active=self.queue_worker.is_running,
             telemetry=self.runtime_telemetry,
             otel_runtime=self.otel_runtime,
+            quota_admission=QuotaAdmission(quota, self.config_repository) if quota is not None else None,
         )
         self.config_use_case = ConfigureTTSUseCase(config_repository=self.config_repository)
         self.interface_language_use_case = ConfigureInterfaceLanguageUseCase(
@@ -201,10 +216,42 @@ class Container:
             rate_limit_window_seconds=config.rate_limit_window_seconds,
             stream_use_cases=stream_use_cases,
             community_voices=self.community_voices,
+            premium_use_cases=premium,
         )
 
         self._log_voice_runtime_status()
         self._register_events()
+
+    def _build_premium(self, config: Config) -> PremiumCommandUseCases | None:
+        """Wire quota and subscription, or return None when Stripe is not configured.
+
+        With None nothing is metered and `/premium` replies that it is unavailable.
+        """
+        if not config.premium_enabled:
+            return None
+        if config.premium_free_bytes is None or config.premium_paid_bytes is None:
+            raise RuntimeError("premium byte limits are invalid; Config.validate() refuses this configuration")
+
+        usage: UsageStore
+        customers: CustomerStore
+        if config.config_storage_backend == "postgres":
+            usage = PostgreSQLUsageStore(database_url=config.database_url or "")
+            customers = PostgreSQLCustomerStore(database_url=config.database_url or "")
+        else:
+            usage = JSONUsageStore(storage_dir=config.config_storage_dir)
+            customers = JSONCustomerStore(storage_dir=config.config_storage_dir)
+
+        gateway = StripeSubscriptionGateway(config.stripe_api_key or "", config.stripe_price_id or "")
+        self.subscription_gateway = gateway
+        logger.info("[CONTAINER] Premium subscription enabled (livemode=%s)", gateway.livemode)
+        return PremiumCommandUseCases(
+            subscriptions=PremiumSubscriptionService(customers=customers, gateway=gateway),
+            quota=SpeechQuotaService(
+                usage_store=usage,
+                entitlement=CachedEntitlement(customers=customers, gateway=gateway),
+                limits=QuotaLimits(free_bytes=config.premium_free_bytes, paid_bytes=config.premium_paid_bytes),
+            ),
+        )
 
     def _build_fish_audio_settings(self, config: Config) -> FishAudioSettings | None:
         """Build Fish Audio provider settings, or None when no key is configured.
@@ -415,6 +462,8 @@ class Container:
             await self.stream_poller.stop()
         for provider in self.stream_providers.values():
             await provider.aclose()
+        if self.subscription_gateway is not None:
+            await self.subscription_gateway.aclose()
         close_queue = getattr(self.audio_queue, "aclose", None)
         if callable(close_queue):
             close_result = close_queue()

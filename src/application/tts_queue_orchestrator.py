@@ -14,14 +14,17 @@ from src.application.dto import (
     SPEAK_RESULT_MISSING_GUILD_ID,
     SPEAK_RESULT_OK,
     SPEAK_RESULT_PLAYBACK_TIMEOUT,
+    SPEAK_RESULT_QUOTA_EXCEEDED,
     SPEAK_RESULT_UNKNOWN_ERROR,
     SPEAK_RESULT_USER_LEFT_CHANNEL,
     SPEAK_RESULT_VOICE_CHANNEL_NOT_FOUND,
     SPEAK_RESULT_VOICE_CONNECTION_FAILED,
     SPEAK_RESULT_VOICE_PERMISSION_DENIED,
     SpeakTextResult,
+    SpeechQuotaDetail,
 )
 from src.application.runtime_telemetry import NullRuntimeSpanContext, RuntimeSpan, RuntimeTelemetry
+from src.application.speech_quota import QuotaReceipt, SpeechQuotaService, resolve_effective_config
 from src.application.telemetry import BotRuntimeTelemetry, NoOpBotRuntimeTelemetry
 from src.application.voice_channel_resolution import VoiceChannelResolutionService
 from src.core.entities import AudioFile, AudioQueueItem, TTSConfig
@@ -44,6 +47,7 @@ class _Failure:
     otel_engine: str
     timed_out: bool = False
     cause: Exception | None = None
+    quota: SpeechQuotaDetail | None = None
 
 
 class _Generation(NamedTuple):
@@ -75,6 +79,7 @@ class TTSQueueOrchestrator:
         playback_timeout_seconds: float = DEFAULT_BOT_TTS_PLAYBACK_TIMEOUT_SECONDS,
         telemetry: BotRuntimeTelemetry | None = None,
         otel_runtime: RuntimeTelemetry | None = None,
+        quota: SpeechQuotaService | None = None,
     ):
         self._tts_engine = tts_engine
         self._config_repository = config_repository
@@ -86,6 +91,7 @@ class TTSQueueOrchestrator:
         self._processing_guilds: set[int | None] = set()
         self._telemetry = telemetry or NoOpBotRuntimeTelemetry()
         self._otel_runtime = otel_runtime
+        self._quota = quota
 
     def is_processing(self, guild_id: int | None) -> bool:
         return guild_id in self._processing_guilds
@@ -206,9 +212,17 @@ class TTSQueueOrchestrator:
     async def _generate_audio(self, item: AudioQueueItem) -> _Generation | _Failure:
         request = item.request
         config_started_at = time.perf_counter()
-        config = await self._config_repository.load_config_async(request.guild_id, user_id=request.member_id)
+        effective = await resolve_effective_config(self._config_repository, request)
+        config = effective.config
         config_load_ms = (time.perf_counter() - config_started_at) * 1000
-        config = self._apply_request_override(config, request.config_override)
+        # Debit and refund stay outside the generation timeout. A store error here
+        # propagates, so the provider is not called.
+        receipt: QuotaReceipt | None = None
+        if self._quota is not None and effective.metered:
+            debit = await self._debit_quota(item, self._quota, config.engine)
+            if isinstance(debit, _Failure):
+                return debit
+            receipt = debit
         try:
             generation_started_at = time.perf_counter()
             with (
@@ -231,14 +245,69 @@ class TTSQueueOrchestrator:
                 item.item_id,
                 self._generation_timeout_seconds,
             )
+            await self._refund_quota(receipt)
             return _Failure(
                 code=SPEAK_RESULT_GENERATION_TIMEOUT,
                 error_detail="Tempo limite excedido durante geracao do audio",
                 otel_engine=config.engine,
                 timed_out=True,
             )
+        except BaseException:
+            # Includes cancellation: no audio was generated, so nothing is owed.
+            await self._refund_quota(receipt)
+            raise
 
         return _Generation(audio, config, config_load_ms, generation_ms)
+
+    async def _debit_quota(
+        self, item: AudioQueueItem, quota: SpeechQuotaService, engine: str
+    ) -> QuotaReceipt | _Failure:
+        request = item.request
+        if request.member_id is None:
+            return _Failure(
+                code=SPEAK_RESULT_UNKNOWN_ERROR,
+                error_detail="Metered speech needs a requesting user",
+                otel_engine=engine,
+            )
+        debit = asyncio.ensure_future(quota.debit(request.member_id, request.text))
+        try:
+            outcome = await asyncio.shield(debit)
+        except asyncio.CancelledError:
+            # The store write cannot be interrupted: wait for it and give it back.
+            try:
+                outcome = await debit
+            except Exception:
+                # Logged only: the caller still has to see the cancellation.
+                logger.error(
+                    "[QUEUE_ORCHESTRATOR] Quota debit failed for cancelled item %s", item.item_id, exc_info=True
+                )
+            else:
+                if isinstance(outcome, QuotaReceipt):
+                    await self._refund_quota(outcome)
+            raise
+        if isinstance(outcome, SpeechQuotaDetail):
+            return _Failure(
+                code=SPEAK_RESULT_QUOTA_EXCEEDED,
+                error_detail="Monthly Fish Audio quota exceeded",
+                otel_engine=engine,
+                quota=outcome,
+            )
+        return outcome
+
+    async def _refund_quota(self, receipt: QuotaReceipt | None) -> None:
+        if receipt is None or self._quota is None:
+            return
+        try:
+            await asyncio.shield(self._quota.refund(receipt))
+        except Exception:
+            # Logged only: it must not replace the result of the generation.
+            logger.error(
+                "[QUEUE_ORCHESTRATOR] Quota refund failed for user %s month %s bytes %s",
+                receipt.user_id,
+                receipt.month,
+                receipt.amount,
+                exc_info=True,
+            )
 
     async def _verify_member_and_play(
         self,
@@ -341,6 +410,7 @@ class TTSQueueOrchestrator:
             queued=True,
             item_id=item.item_id,
             error_detail=failure.error_detail,
+            quota=failure.quota,
         )
 
     def _record_success(
@@ -376,18 +446,6 @@ class TTSQueueOrchestrator:
             code=SPEAK_RESULT_OK,
             queued=False,
             item_id=item.item_id,
-        )
-
-    def _apply_request_override(self, base_config: TTSConfig, override: TTSConfig | None) -> TTSConfig:
-        if override is None:
-            return base_config
-
-        return TTSConfig(
-            engine=override.engine,
-            language=override.language,
-            voice_id=override.voice_id,
-            rate=override.rate,
-            output_device=base_config.output_device,
         )
 
     def _resolve_engine_name(self, item: AudioQueueItem) -> str:

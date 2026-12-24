@@ -29,6 +29,7 @@ services:
       - ./deploy/postgres/001_bot_config_schema.sql:/docker-entrypoint-initdb.d/001_bot_config_schema.sql:ro
       - ./deploy/postgres/002_interface_language_preferences.sql:/docker-entrypoint-initdb.d/002_interface_language_preferences.sql:ro
       - ./deploy/postgres/003_stream_notifications.sql:/docker-entrypoint-initdb.d/003_stream_notifications.sql:ro
+      - ./deploy/postgres/004_premium_subscription.sql:/docker-entrypoint-initdb.d/004_premium_subscription.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s
@@ -154,6 +155,12 @@ services:
       TWITCH_CLIENT_ID: ${TWITCH_CLIENT_ID:-}
       TWITCH_CLIENT_SECRET: ${TWITCH_CLIENT_SECRET:-}
       STREAM_MAX_SUBSCRIPTIONS_PER_GUILD: ${STREAM_MAX_SUBSCRIPTIONS_PER_GUILD:-}
+      # Premium subscription: off unless both Stripe values are set.
+      STRIPE_API_KEY: ${STRIPE_API_KEY:-}
+      STRIPE_PRICE_ID: ${STRIPE_PRICE_ID:-}
+      PREMIUM_FREE_BYTES: ${PREMIUM_FREE_BYTES:-5000}
+      PREMIUM_PAID_BYTES: ${PREMIUM_PAID_BYTES:-30000}
+      FISH_AUDIO_COMMERCIAL_PERMISSION: ${FISH_AUDIO_COMMERCIAL_PERMISSION:-false}
       TTS_QUEUE_BACKEND: ${TTS_QUEUE_BACKEND:-redis}
       REDIS_HOST: ${REDIS_HOST:-redis}
       REDIS_PORT: ${REDIS_PORT:-6379}

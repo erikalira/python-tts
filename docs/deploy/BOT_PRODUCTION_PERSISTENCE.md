@@ -47,6 +47,8 @@ The initial schema lives in:
 - `deploy/postgres/001_bot_config_schema.sql`
 - `deploy/postgres/002_interface_language_preferences.sql`
 - `deploy/postgres/003_stream_notifications.sql`
+- `deploy/postgres/004_premium_subscription.sql` (only for the
+  [premium subscription](PREMIUM_SUBSCRIPTION.md))
 
 It includes:
 

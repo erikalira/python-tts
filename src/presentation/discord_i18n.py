@@ -86,6 +86,7 @@ _MESSAGES: dict[str, dict[str, str]] = {
             "• `/config-reset` - Resetar sua voz pessoal\n"
             "• `/server-config` - Configurar a voz padrão do servidor\n"
             "• `/server-config-reset` - Resetar a voz padrão do servidor\n"
+            "• `/premium` - Plano premium e cota do Fish Audio\n"
             "• `/about` - Mostrar estas informações"
         ),
         "speak.queued": "Sua mensagem entrou na **fila** (**{position}**/{queue_size}).",
@@ -106,6 +107,27 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "speak.voice_permission_denied": "Bot não tem permissão neste canal.",
         "speak.unknown_error": "Erro ao reproduzir áudio.",
         "speak.unexpected_error": "Erro inesperado ao processar áudio.",
+        "speak.quota_exceeded.free": (
+            "Sua cota mensal do Fish Audio não cobre este texto (restam {remaining} bytes; renova em {renews_on}, "
+            "UTC). Assine com `/premium subscribe` ou use outra voz."
+        ),
+        "speak.quota_exceeded.premium": (
+            "Sua cota mensal do Fish Audio não cobre este texto (restam {remaining} bytes; renova em {renews_on}, "
+            "UTC). Use outra voz até lá."
+        ),
+        "premium.unavailable": "❌ A assinatura premium não está disponível neste bot.",
+        "premium.error": "❌ Não consegui falar com o serviço de pagamento agora. Tente novamente mais tarde.",
+        "premium.plan.free": "Gratuito",
+        "premium.plan.premium": "Premium",
+        "premium.status": (
+            "Plano: **{plan}**\nUsado neste mês (Fish Audio): {used} de {limit} bytes\n"
+            "Restante: {remaining} bytes\nRenova em: {renews_on} (UTC)"
+        ),
+        "premium.status.upsell": "Para uma cota maior, use `/premium subscribe`.",
+        "premium.checkout": "Assine o premium neste link (só você vê esta mensagem):\n<{url}>",
+        "premium.already_subscribed": "Você já tem uma assinatura. Gerencie ou cancele neste link:\n<{url}>",
+        "premium.manage": "Gerencie ou cancele sua assinatura neste link:\n<{url}>",
+        "premium.not_subscribed": "Você não tem uma assinatura. Use `/premium subscribe` para assinar.",
         "rate_limit.without_retry": "Muitas solicitações em pouco tempo. Tente novamente daqui a pouco.",
         "rate_limit.with_retry": "Muitas solicitações em pouco tempo. Tente novamente em {seconds} segundos.",
         "join.ok": "Entrei no seu canal.",
@@ -229,6 +251,7 @@ _MESSAGES: dict[str, dict[str, str]] = {
             "• `/config-reset` - Reset your personal voice override\n"
             "• `/server-config` - Configure the server default voice\n"
             "• `/server-config-reset` - Reset the server default voice\n"
+            "• `/premium` - Premium plan and Fish Audio quota\n"
             "• `/about` - Show this info"
         ),
         "speak.queued": "Your message entered the **queue** (**{position}**/{queue_size}).",
@@ -249,6 +272,27 @@ _MESSAGES: dict[str, dict[str, str]] = {
         "speak.voice_permission_denied": "Bot does not have permission in this channel.",
         "speak.unknown_error": "Error playing audio.",
         "speak.unexpected_error": "Unexpected error while processing audio.",
+        "speak.quota_exceeded.free": (
+            "This text does not fit in your monthly Fish Audio quota ({remaining} bytes left; renews on {renews_on}, "
+            "UTC). Subscribe with `/premium subscribe` or use another voice."
+        ),
+        "speak.quota_exceeded.premium": (
+            "This text does not fit in your monthly Fish Audio quota ({remaining} bytes left; renews on {renews_on}, "
+            "UTC). Use another voice until then."
+        ),
+        "premium.unavailable": "❌ Premium subscription is not available on this bot.",
+        "premium.error": "❌ I could not reach the payment service right now. Try again later.",
+        "premium.plan.free": "Free",
+        "premium.plan.premium": "Premium",
+        "premium.status": (
+            "Plan: **{plan}**\nUsed this month (Fish Audio): {used} of {limit} bytes\n"
+            "Remaining: {remaining} bytes\nRenews on: {renews_on} (UTC)"
+        ),
+        "premium.status.upsell": "For a larger quota, use `/premium subscribe`.",
+        "premium.checkout": "Subscribe to premium with this link (only you can see this message):\n<{url}>",
+        "premium.already_subscribed": "You already have a subscription. Manage or cancel it here:\n<{url}>",
+        "premium.manage": "Manage or cancel your subscription here:\n<{url}>",
+        "premium.not_subscribed": "You do not have a subscription. Use `/premium subscribe` to get one.",
         "rate_limit.without_retry": "Too many requests in a short time. Try again in a moment.",
         "rate_limit.with_retry": "Too many requests in a short time. Try again in {seconds} seconds.",
         "join.ok": "Joined your channel.",
@@ -325,6 +369,10 @@ _COMMAND_TRANSLATIONS: dict[str, dict[str, str]] = {
         "cmd.streams.list.description": "Mostra os streamers registrados e quem está ao vivo",
         "cmd.streams.streamer": "Nome do canal ou URL (ex.: ilra ou https://twitch.tv/ilra)",
         "cmd.streams.remove_streamer": "Escolha o streamer registrado a remover",
+        "cmd.premium.description": "Plano premium e cota do Fish Audio",
+        "cmd.premium.status.description": "Mostra seu plano e o uso do mês",
+        "cmd.premium.subscribe.description": "Assina o premium para ter uma cota maior",
+        "cmd.premium.manage.description": "Gerencia ou cancela sua assinatura",
     },
     "en-US": {
         "cmd.join.description": "Make the bot join your voice channel",
@@ -351,6 +399,10 @@ _COMMAND_TRANSLATIONS: dict[str, dict[str, str]] = {
         "cmd.streams.list.description": "Show registered streamers and who is live",
         "cmd.streams.streamer": "Channel name or URL (e.g. ilra or https://twitch.tv/ilra)",
         "cmd.streams.remove_streamer": "Pick the registered streamer to remove",
+        "cmd.premium.description": "Premium plan and Fish Audio quota",
+        "cmd.premium.status.description": "Show your plan and this month's usage",
+        "cmd.premium.subscribe.description": "Subscribe to premium for a larger quota",
+        "cmd.premium.manage.description": "Manage or cancel your subscription",
     },
 }
 

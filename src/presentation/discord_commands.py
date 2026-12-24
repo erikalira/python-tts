@@ -16,7 +16,12 @@ from src.application.discord_speak_request_builder import (
     DiscordSpeakPreparationErrorCode,
     DiscordSpeakRequestBuilder,
 )
-from src.application.dto import SPEAK_RESULT_OK, SPEAK_RESULT_QUEUED, SpeakTextResult
+from src.application.dto import (
+    SPEAK_RESULT_OK,
+    SPEAK_RESULT_QUEUED,
+    SPEAK_RESULT_QUOTA_EXCEEDED,
+    SpeakTextResult,
+)
 from src.application.rate_limiting import RateLimiter, RateLimitRequest, RateLimitResult
 from src.application.tts_voice_catalog import TTSCatalog
 from src.application.use_cases import (
@@ -31,8 +36,10 @@ from src.core.entities import normalize_fish_audio_reference_id
 from src.presentation.discord_command_handlers import (
     DiscordAboutCommandHandler,
     DiscordConfigCommandHandler,
+    DiscordPremiumCommandHandler,
     DiscordServerConfigCommandHandler,
     DiscordStreamsCommandHandler,
+    PremiumCommandUseCases,
     StreamCommandUseCases,
 )
 from src.presentation.discord_i18n import (
@@ -74,6 +81,7 @@ class DiscordCommands:
         interface_language_use_case: ConfigureInterfaceLanguageUseCase | None = None,
         stream_use_cases: StreamCommandUseCases | None = None,
         community_voices: CommunityVoiceDirectory | None = None,
+        premium_use_cases: PremiumCommandUseCases | None = None,
     ) -> None:
         self._tree = tree
         self._speak_use_case = speak_use_case
@@ -99,6 +107,7 @@ class DiscordCommands:
         )
         self._about_handler = DiscordAboutCommandHandler()
         self._streams_handler = DiscordStreamsCommandHandler(stream_use_cases)
+        self._premium_handler = DiscordPremiumCommandHandler(premium_use_cases, rate_limiter)
         self._speak_request_builder = DiscordSpeakRequestBuilder(config_use_case, tts_catalog)
         self._register_commands()
 
@@ -166,6 +175,28 @@ class DiscordCommands:
             await self._handle_about(interaction)
 
         self._register_streams_commands()
+        self._register_premium_commands()
+
+    def _register_premium_commands(self) -> None:
+        """Register `/premium`. Always present; replies "unavailable" when the feature is off.
+
+        The commands take no user or customer option: they act on the invoker only.
+        """
+        premium = app_commands.Group(name="premium", description=command_text("cmd.premium.description"))
+
+        @premium.command(name="status", description=command_text("cmd.premium.status.description"))
+        async def premium_status(interaction: discord.Interaction) -> None:
+            await self._premium_handler.handle_status(interaction, self._resolve_locale(interaction))
+
+        @premium.command(name="subscribe", description=command_text("cmd.premium.subscribe.description"))
+        async def premium_subscribe(interaction: discord.Interaction) -> None:
+            await self._premium_handler.handle_subscribe(interaction, self._resolve_locale(interaction))
+
+        @premium.command(name="manage", description=command_text("cmd.premium.manage.description"))
+        async def premium_manage(interaction: discord.Interaction) -> None:
+            await self._premium_handler.handle_manage(interaction, self._resolve_locale(interaction))
+
+        self._tree.add_command(premium)
 
     def _register_streams_commands(self) -> None:
         """Register `/streams`. Always present; replies "not configured" when the feature is off."""
@@ -336,7 +367,8 @@ class DiscordCommands:
             )
 
             try:
-                if provider_notice is not None:
+                # A refused request sent no text to the provider, so no notice.
+                if provider_notice is not None and result.code != SPEAK_RESULT_QUOTA_EXCEEDED:
                     # The notice is appended rather than substituted: replacing
                     # the reply would cost the caller their queue position, and
                     # the disclosure must not depend on whether playback worked.

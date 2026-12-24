@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 
 SPEAK_RESULT_OK = "ok"
 SPEAK_RESULT_QUEUED = "queued"
@@ -18,6 +19,7 @@ SPEAK_RESULT_PLAYBACK_TIMEOUT = "playback_timeout"
 SPEAK_RESULT_VOICE_CONNECTION_FAILED = "voice_connection_failed"
 SPEAK_RESULT_VOICE_PERMISSION_DENIED = "voice_permission_denied"
 SPEAK_RESULT_UNKNOWN_ERROR = "unknown_error"
+SPEAK_RESULT_QUOTA_EXCEEDED = "quota_exceeded"
 
 JOIN_RESULT_OK = "ok"
 JOIN_RESULT_MISSING_GUILD_ID = "missing_guild_id"
@@ -65,6 +67,15 @@ class VoiceContextResult(ResultBase):
     channel_name: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class SpeechQuotaDetail:
+    """Why a metered request did not fit in the user's monthly quota."""
+
+    premium: bool
+    remaining_bytes: int
+    renews_on: date
+
+
 @dataclass(slots=True)
 class SpeakTextResult(ResultBase):
     success: bool
@@ -75,6 +86,7 @@ class SpeakTextResult(ResultBase):
     queue_size: int | None = None
     item_id: str | None = None
     error_detail: str | None = None
+    quota: SpeechQuotaDetail | None = None
 
 
 @dataclass(slots=True)

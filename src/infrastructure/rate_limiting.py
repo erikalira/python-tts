@@ -24,14 +24,16 @@ class InMemoryRateLimiter(RateLimiter):
     def __init__(self, clock: Callable[[], float] | None = None):
         self._clock = clock or time.monotonic
         self._hits_by_scope: dict[str, deque[float]] = {}
+        # Scopes can use different windows, so each is pruned with its own.
+        self._window_by_scope: dict[str, float] = {}
 
     def check(self, request: RateLimitRequest) -> RateLimitResult:
         if request.limit <= 0 or request.window_seconds <= 0:
             return RateLimitResult(allowed=True, scope=request.scope)
 
         now = self._clock()
-        window_started_at = now - request.window_seconds
-        self._prune_expired_scopes(window_started_at)
+        self._prune_expired_scopes(now)
+        self._window_by_scope[request.scope] = request.window_seconds
         hits = self._hits_by_scope.setdefault(request.scope, deque())
 
         if len(hits) >= request.limit:
@@ -46,10 +48,12 @@ class InMemoryRateLimiter(RateLimiter):
         hits.append(now)
         return RateLimitResult(allowed=True, scope=request.scope)
 
-    def _prune_expired_scopes(self, window_started_at: float) -> None:
+    def _prune_expired_scopes(self, now: float) -> None:
         for scope, hits in list(self._hits_by_scope.items()):
+            window_started_at = now - self._window_by_scope[scope]
             while hits and hits[0] <= window_started_at:
                 hits.popleft()
 
             if not hits:
                 del self._hits_by_scope[scope]
+                del self._window_by_scope[scope]

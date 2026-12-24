@@ -14,6 +14,7 @@ services:
       - ./deploy/postgres/001_bot_config_schema.sql:/docker-entrypoint-initdb.d/001_bot_config_schema.sql:ro
       - ./deploy/postgres/002_interface_language_preferences.sql:/docker-entrypoint-initdb.d/002_interface_language_preferences.sql:ro
       - ./deploy/postgres/003_stream_notifications.sql:/docker-entrypoint-initdb.d/003_stream_notifications.sql:ro
+      - ./deploy/postgres/004_premium_subscription.sql:/docker-entrypoint-initdb.d/004_premium_subscription.sql:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
       interval: 10s

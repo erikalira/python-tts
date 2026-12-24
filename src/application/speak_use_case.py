@@ -9,11 +9,13 @@ from src.application.dto import (
     SPEAK_RESULT_MISSING_TEXT,
     SPEAK_RESULT_QUEUE_FULL,
     SPEAK_RESULT_QUEUED,
+    SPEAK_RESULT_QUOTA_EXCEEDED,
     SPEAK_RESULT_USER_NOT_IN_CHANNEL,
     SpeakTextInputDTO,
     SpeakTextResult,
 )
 from src.application.runtime_telemetry import RuntimeTelemetry
+from src.application.speech_quota import QuotaAdmission
 from src.application.telemetry import BotRuntimeTelemetry, NoOpBotRuntimeTelemetry
 from src.application.tts_queue_orchestrator import TTSQueueOrchestrator
 from src.application.tts_text import prepare_tts_text
@@ -37,6 +39,7 @@ class SpeakTextUseCase:
         queue_runtime_is_active: Callable[[], bool] | None = None,
         telemetry: BotRuntimeTelemetry | None = None,
         otel_runtime: RuntimeTelemetry | None = None,
+        quota_admission: QuotaAdmission | None = None,
     ):
         self._channel_repository = channel_repository
         self._audio_queue = audio_queue
@@ -46,6 +49,7 @@ class SpeakTextUseCase:
         self._queue_runtime_is_active = queue_runtime_is_active or (lambda: False)
         self._telemetry = telemetry or NoOpBotRuntimeTelemetry()
         self._otel_runtime = otel_runtime
+        self._quota_admission = quota_admission
 
     async def execute(self, request: SpeakTextInputDTO) -> SpeakTextResult:
         prepared_text = prepare_tts_text(request.text, self._max_text_length)
@@ -104,6 +108,21 @@ class SpeakTextUseCase:
                 code=SPEAK_RESULT_USER_NOT_IN_CHANNEL,
                 queued=False,
             )
+
+        if self._quota_admission is not None:
+            refusal = await self._quota_admission.check(domain_request)
+            if refusal is not None:
+                self._record_submission_result(
+                    request=domain_request,
+                    accepted=False,
+                    code=SPEAK_RESULT_QUOTA_EXCEEDED,
+                )
+                return SpeakTextResult(
+                    success=False,
+                    code=SPEAK_RESULT_QUOTA_EXCEEDED,
+                    queued=False,
+                    quota=refusal,
+                )
 
         item = AudioQueueItem(request=domain_request, trace_context=getattr(request, "trace_context", None))
         item_id = await self._audio_queue.enqueue(item)

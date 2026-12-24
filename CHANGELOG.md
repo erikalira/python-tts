@@ -6,6 +6,16 @@
 
 ### Added
 
+- Premium subscription through Stripe, **off unless `STRIPE_API_KEY` and
+  `STRIPE_PRICE_ID` are both set**. With it on, `fish-audio` speech has a monthly
+  quota per user in UTF-8 bytes (`PREMIUM_FREE_BYTES`, default 5000;
+  `PREMIUM_PAID_BYTES`, default 30000), other engines are not metered, and
+  `/speak` answers `402` when a text does not fit. New `/premium status`,
+  `subscribe` and `manage` commands. The `/premium` commands appear even with
+  Stripe unset and answer that subscriptions are unavailable. No new dependency.
+  **Action required before enabling on PostgreSQL:** apply
+  `deploy/postgres/004_premium_subscription.sql` to an existing database. See
+  [docs/deploy/PREMIUM_SUBSCRIPTION.md](docs/deploy/PREMIUM_SUBSCRIPTION.md).
 - Release and deploy from GitHub, phone included (ADR 0010): `Cut Release`
   tags the current version once the tests passed on `main` and starts
   `Release`; `Deploy Cloud VM` deploys a tag or rolls back after the

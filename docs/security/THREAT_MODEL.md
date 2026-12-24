@@ -34,6 +34,9 @@ Out of scope:
 | Postgres config | Stores durable bot configuration preferences. | private network, credentials, backup and restore controls. |
 | Desktop config | Stores bot URL and caller identity preferences. | local user profile permissions, no privileged secrets by default. |
 | Logs and telemetry | Help operations but may reveal identifiers or abuse patterns. | avoid request bodies and secrets, keep structured result codes. |
+| `STRIPE_API_KEY` | Creates customers and billing sessions and reads customer data, email included. | the only live key accepted is restricted (`rk_live_`), env file or secret manager, fixed Stripe URL, redirects disabled, never logged. |
+| Checkout and portal links | Grant access to a user's billing. | ephemeral Discord reply to the invoking user only, excluded from logs and `repr`, never served over HTTP. |
+| Usage counters and customer mapping | Personal data: Discord id, Stripe customer id, monthly usage. | same controls as Postgres config or the JSON config directory; nothing else is stored. |
 
 ## Trust Boundaries
 
@@ -117,6 +120,27 @@ Operational controls:
 - prefer private network access for Redis, Postgres, and OTLP collectors
 - use immutable GHCR image tags and the rollback workflow for bad releases
 
+## Premium Subscription
+
+Applies only when Stripe is configured
+([operator guide](../deploy/PREMIUM_SUBSCRIPTION.md)).
+
+`/premium` commands act only on the invoking user, take no user or customer
+argument, reply ephemerally and share a per-user cooldown across guilds. No
+checkout, portal or status data is exposed over HTTP, and no inbound route was
+added for Stripe.
+
+Accepted risks:
+
+- **A holder of the bot token can spend a paying user's quota** by sending that
+  `member_id` to `/speak`, which the bot does not authenticate per user.
+  Accepted by the maintainer on 2026-12-24. Signal to watch: usage or `402`
+  answers with no matching Discord activity. Per-user tokens would close it.
+- **Several accounts multiply the free quota.** The cost is bounded by the Fish
+  Audio account credit.
+- **Premium lasts past cancellation** by up to 10 minutes, or up to 24 hours
+  while Stripe cannot be reached or rejects the key.
+
 ## Logging Rules
 
 Logs may include:
@@ -132,6 +156,8 @@ Logs must not include:
 - request authorization headers
 - full `/speak` text payloads
 - full database or Redis connection strings with passwords
+- `STRIPE_API_KEY`, Stripe request or response bodies, and checkout or portal
+  links
 
 ## Open Follow-Ups
 

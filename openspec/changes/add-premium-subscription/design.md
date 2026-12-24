@@ -36,8 +36,9 @@ call in flight per user. A premium answer is cached for 10 minutes, a
 not-premium answer for 60 seconds, and a failed lookup is not repeated within 60
 seconds. A user with no stored customer never causes a Stripe call. When Stripe
 cannot be reached, the last answer is used for at most 24 hours, in memory only;
-after that, or with no answer, the user is free. A 401 or 403 is logged as an
-operator error, distinct from an outage.
+after that, or with no answer, the user is free. A 401 or 403 (a rejected key)
+is logged as an operator error, distinct from an outage, but counts as a failed
+lookup, so the last answer still serves for up to 24 hours.
 
 *Alternative:* webhooks. They need a public route, a signing secret, replay
 protection and event ordering. Revisit if the number of Stripe reads becomes a
@@ -76,7 +77,9 @@ session URL are excluded from `repr`. The client session is closed on shutdown.
 ### `/premium` commands
 `status`, `subscribe` and `manage` act only on the invoking user (no user or
 customer argument), defer and reply ephemerally, and share a fixed per-user
-cooldown, not per guild, that cannot be configured off. Nothing about checkout,
+cooldown of 10 seconds, not per guild, that cannot be configured off. Checkout
+success and cancel and the portal return go to
+`https://discord.com/channels/@me`; the bot sends no confirmation. Nothing about checkout,
 portal or status is exposed over HTTP.
 
 ### Check at admission, debit at generation
@@ -121,7 +124,8 @@ startup. The price lives in Stripe, not in the code. The variables are added to
 `docker-compose.prod.yml` and the `.env*.example` files.
 
 Key check: the value is stripped; `rk_test_` and `sk_test_` are test keys,
-everything else is live. A full secret key (`sk_live_`) fails startup. With a
+everything else is live. The only live key accepted is a restricted one
+(`rk_live_`); any other (`sk_live_`, `sk_org_`, unknown) fails startup. With a
 live key, a model ending in `-free` (any case) needs the permission flag to be
 exactly `true`.
 

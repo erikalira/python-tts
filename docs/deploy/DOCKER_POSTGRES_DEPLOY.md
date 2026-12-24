@@ -12,6 +12,7 @@ and Grafana using the repository files.
 - `deploy/postgres/001_bot_config_schema.sql`
 - `deploy/postgres/002_interface_language_preferences.sql`
 - `deploy/postgres/003_stream_notifications.sql`
+- `deploy/postgres/004_premium_subscription.sql`
 - `deploy/otel/collector-config.yaml`
 - `deploy/observability/tempo.yaml`
 - `deploy/observability/prometheus.yml`
@@ -305,6 +306,7 @@ If you are using an external Postgres instead of the bundled container, apply:
 - `deploy/postgres/001_bot_config_schema.sql`
 - `deploy/postgres/002_interface_language_preferences.sql`
 - `deploy/postgres/003_stream_notifications.sql`
+- `deploy/postgres/004_premium_subscription.sql`
 
 Apply them in filename order. Example:
 
@@ -312,5 +314,6 @@ Apply them in filename order. Example:
 for f in deploy/postgres/00*.sql; do psql -v ON_ERROR_STOP=1 "$DATABASE_URL" -f "$f"; done
 ```
 
-The bundled compose files mount all three into the container's initdb directory, but initdb runs only on an empty
-volume. An existing database must have `002` and `003` applied by hand before the image that uses them is deployed.
+The bundled compose files mount all four into the container's initdb directory, but initdb runs only on an empty
+volume. An existing database must have `002` and `003` applied by hand before the image that uses them is deployed,
+and `004` before the [premium subscription](PREMIUM_SUBSCRIPTION.md) is enabled.

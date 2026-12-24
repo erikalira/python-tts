@@ -14,6 +14,7 @@ from src.application.dto import (
     SPEAK_RESULT_PLAYBACK_TIMEOUT,
     SPEAK_RESULT_QUEUE_FULL,
     SPEAK_RESULT_QUEUED,
+    SPEAK_RESULT_QUOTA_EXCEEDED,
     SPEAK_RESULT_UNKNOWN_ERROR,
     SPEAK_RESULT_USER_LEFT_CHANNEL,
     SPEAK_RESULT_USER_NOT_IN_CHANNEL,
@@ -44,7 +45,22 @@ class HTTPSpeakPresenter:
     def build_rate_limit_message(self, result: RateLimitResult) -> str:
         return _rate_limit_message(result)
 
+    def _quota_message(self, result: SpeakTextResult) -> str:
+        """Shown as is by older Desktop clients, so it has to make sense alone."""
+        quota = result.quota
+        if quota is None:
+            return "monthly Fish Audio quota exceeded"
+        message = (
+            f"monthly Fish Audio quota exceeded: {quota.remaining_bytes} bytes left, "
+            f"renews on {quota.renews_on.isoformat()} (UTC)"
+        )
+        if quota.premium:
+            return f"{message}. Use another voice until then"
+        return f"{message}. Subscribe with /premium subscribe in Discord or use another voice"
+
     def build_message(self, result: SpeakTextResult) -> str:
+        if result.code == SPEAK_RESULT_QUOTA_EXCEEDED:
+            return self._quota_message(result)
         if result.code == SPEAK_RESULT_OK:
             return "audio played"
         if result.code == SPEAK_RESULT_QUEUED:
@@ -80,6 +96,9 @@ class HTTPSpeakPresenter:
     def get_status_code(self, result: SpeakTextResult) -> int:
         if result.code in (SPEAK_RESULT_OK, SPEAK_RESULT_QUEUED):
             return 200
+        # 402 on /speak is reserved for this result: the Desktop App keys on it.
+        if result.code == SPEAK_RESULT_QUOTA_EXCEEDED:
+            return 402
         return 400
 
     def get_rate_limit_status_code(self, result: RateLimitResult) -> int:

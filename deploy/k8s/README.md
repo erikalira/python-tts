@@ -58,6 +58,10 @@ Optional keys:
   and the bot starts normally. Keep both in the Secret, never in the ConfigMap.
   The Postgres schema for this feature is `003_stream_notifications.sql`; apply
   it before rolling out the new image on an existing database.
+- `STRIPE_API_KEY` (restricted key) and `STRIPE_PRICE_ID` - enable the premium
+  subscription; set both or neither, in the Secret. Apply
+  `004_premium_subscription.sql` to an existing database first. See
+  [docs/deploy/PREMIUM_SUBSCRIPTION.md](../../docs/deploy/PREMIUM_SUBSCRIPTION.md).
 
 Use a sealed secret, external secret operator, CI-created Secret, or a private
 overlay that is not committed.

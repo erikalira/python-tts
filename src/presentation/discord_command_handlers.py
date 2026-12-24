@@ -13,6 +13,13 @@ from discord.app_commands import Choice
 
 from src.application.community_voices import CommunityVoiceDirectory, NoCommunityVoiceDirectory
 from src.application.dto import ConfigureTTSResult, TTSConfigurationData
+from src.application.premium_subscription import (
+    PremiumLinkKind,
+    PremiumSubscriptionService,
+    SubscriptionProviderError,
+)
+from src.application.rate_limiting import RateLimiter, RateLimitRequest
+from src.application.speech_quota import SpeechQuotaService
 from src.application.stream_notifications import (
     AddStreamer,
     AddStreamerStatus,
@@ -750,6 +757,104 @@ class DiscordStreamsCommandHandler:
     def _can_manage_guild(self, interaction: discord.Interaction) -> bool:
         permissions = getattr(getattr(interaction, "user", None), "guild_permissions", None)
         return bool(getattr(permissions, "manage_guild", False))
+
+
+@dataclass(frozen=True)
+class PremiumCommandUseCases:
+    """What `/premium` needs; absent when Stripe is not configured."""
+
+    subscriptions: PremiumSubscriptionService
+    quota: SpeechQuotaService
+
+
+# One command per user in this window, across servers and subcommands. Not
+# configurable: it bounds how often a user can make the bot call Stripe.
+PREMIUM_COOLDOWN_SECONDS = 10.0
+
+
+def _describe_failure(exc: Exception) -> str:
+    """The error class and, for a provider failure, what identifies the request at the provider."""
+    name = type(exc).__name__
+    if not isinstance(exc, SubscriptionProviderError):
+        return name
+    return f"{name} status={exc.status} type={exc.error_type} code={exc.code} request={exc.request_id}"
+
+
+class DiscordPremiumCommandHandler:
+    """Handle `/premium`. Every reply is ephemeral and acts only on the invoking user."""
+
+    def __init__(self, use_cases: PremiumCommandUseCases | None, rate_limiter: RateLimiter | None) -> None:
+        if use_cases is not None and rate_limiter is None:
+            raise ValueError("/premium needs a rate limiter: its cooldown cannot be turned off")
+        self._use_cases = use_cases
+        self._rate_limiter = rate_limiter
+        self._messages = DiscordMessageCatalog()
+
+    async def handle_status(self, interaction: discord.Interaction, locale: str) -> None:
+        async def action(use_cases: PremiumCommandUseCases, user_id: int) -> str:
+            status = await use_cases.quota.status(user_id)
+            text = self._messages.text(
+                "premium.status",
+                locale,
+                plan=self._messages.text(f"premium.plan.{'premium' if status.premium else 'free'}", locale),
+                used=status.used_bytes,
+                limit=status.limit_bytes,
+                remaining=status.remaining_bytes,
+                renews_on=status.renews_on.isoformat(),
+            )
+            if status.premium:
+                return text
+            return f"{text}\n{self._messages.text('premium.status.upsell', locale)}"
+
+        await self._run(interaction, locale, action)
+
+    async def handle_subscribe(self, interaction: discord.Interaction, locale: str) -> None:
+        async def action(use_cases: PremiumCommandUseCases, user_id: int) -> str:
+            link = await use_cases.subscriptions.subscribe(user_id)
+            key = "premium.checkout" if link.kind is PremiumLinkKind.CHECKOUT else "premium.already_subscribed"
+            return self._messages.text(key, locale, url=link.url)
+
+        await self._run(interaction, locale, action)
+
+    async def handle_manage(self, interaction: discord.Interaction, locale: str) -> None:
+        async def action(use_cases: PremiumCommandUseCases, user_id: int) -> str:
+            link = await use_cases.subscriptions.manage(user_id)
+            if link.kind is PremiumLinkKind.NOT_SUBSCRIBED:
+                return self._messages.text("premium.not_subscribed", locale)
+            return self._messages.text("premium.manage", locale, url=link.url)
+
+        await self._run(interaction, locale, action)
+
+    async def _run(
+        self,
+        interaction: discord.Interaction,
+        locale: str,
+        action: Callable[[PremiumCommandUseCases, int], Awaitable[str]],
+    ) -> None:
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        if self._use_cases is None or self._rate_limiter is None:
+            await interaction.edit_original_response(content=self._messages.text("premium.unavailable", locale))
+            return
+
+        user_id = interaction.user.id
+        cooldown = self._rate_limiter.check(
+            RateLimitRequest(scope=f"discord:premium:user:{user_id}", limit=1, window_seconds=PREMIUM_COOLDOWN_SECONDS)
+        )
+        if not cooldown.allowed:
+            seconds = max(int(cooldown.retry_after_seconds or 0), 1)
+            await interaction.edit_original_response(
+                content=self._messages.text("rate_limit.with_retry", locale, seconds=seconds)
+            )
+            return
+
+        try:
+            content = await action(self._use_cases, user_id)
+        except Exception as exc:
+            # Never the message: provider and storage errors stay out of the reply,
+            # and nothing that could carry a link or a key is logged.
+            logger.error("[PREMIUM] Command failed for user %s: %s", user_id, _describe_failure(exc))
+            content = self._messages.text("premium.error", locale)
+        await interaction.edit_original_response(content=content)
 
 
 class DiscordAboutCommandHandler:

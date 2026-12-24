@@ -55,6 +55,15 @@ Stream notifications (bot runtime only) add these components:
 
 See [RUNTIME_FLOWS.md](RUNTIME_FLOWS.md) for the poll cycle and announcement lifecycle.
 
+The premium subscription (bot runtime only, off unless Stripe is configured;
+[ADR 0011](../adr/0011-premium-subscription-with-stripe.md)) adds:
+
+- `src/application/speech_quota.py`: monthly `fish-audio` quota, admission check and storage contracts
+- `src/application/premium_subscription.py`: entitlement cache, checkout and portal use cases, gateway contract
+- `src/infrastructure/stripe_gateway.py`: Stripe REST client (`aiohttp`)
+- `src/infrastructure/persistence/premium.py`: JSON and PostgreSQL usage and customer stores
+- `src/presentation/discord_command_handlers.py`: `/premium` handler
+
 ## Main Structure
 
 ```text

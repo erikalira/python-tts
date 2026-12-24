@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 
 _LOADED_DOTENV_VALUES: dict[str, str] = {}
 
+DEFAULT_PREMIUM_FREE_BYTES = 5000
+DEFAULT_PREMIUM_PAID_BYTES = 30000
+
 
 def _load_environment_snapshot(env_file: Path) -> dict[str, str]:
     """Load dotenv values and return the effective environment snapshot."""
@@ -166,6 +169,56 @@ class Config:
             "STREAM_MAX_SUBSCRIPTIONS_PER_GUILD", DEFAULT_MAX_SUBSCRIPTIONS_PER_GUILD
         )
 
+        self._load_premium_settings()
+
+    # Premium subscription. The price itself lives in Stripe.
+    def _load_premium_settings(self) -> None:
+        self.stripe_api_key = self._normalized_secret(self._getenv("STRIPE_API_KEY"))
+        self.stripe_price_id = self._normalized_optional(self._getenv("STRIPE_PRICE_ID"))
+        self.premium_free_bytes = self._parse_byte_limit("PREMIUM_FREE_BYTES", DEFAULT_PREMIUM_FREE_BYTES)
+        self.premium_paid_bytes = self._parse_byte_limit("PREMIUM_PAID_BYTES", DEFAULT_PREMIUM_PAID_BYTES)
+        # Exactly "true": this lifts a licensing gate, so no loose spellings.
+        self.fish_audio_commercial_permission = self._getenv("FISH_AUDIO_COMMERCIAL_PERMISSION") == "true"
+
+    @property
+    def premium_enabled(self) -> bool:
+        """True only when both Stripe values are configured; validate() refuses one alone."""
+        return bool(self.stripe_api_key and self.stripe_price_id)
+
+    def _validate_premium(self) -> str | None:
+        """Why premium is misconfigured, or None. Messages name settings, never values."""
+        if bool(self.stripe_api_key) != bool(self.stripe_price_id):
+            missing = "STRIPE_PRICE_ID" if self.stripe_api_key else "STRIPE_API_KEY"
+            return f"{missing} not set: set both STRIPE_API_KEY and STRIPE_PRICE_ID, or neither"
+        if not self.premium_enabled or self.stripe_api_key is None:
+            return None
+        is_live = not self.stripe_api_key.startswith(("rk_test_", "sk_test_"))
+        # Allow-list: any other live key type could be unrestricted.
+        if is_live and not self.stripe_api_key.startswith("rk_live_"):
+            return "STRIPE_API_KEY must be a restricted key (rk_live_) or a test key (rk_test_, sk_test_)"
+        if is_live and self.fish_audio_model.lower().endswith("-free") and not self.fish_audio_commercial_permission:
+            return (
+                "FISH_AUDIO_COMMERCIAL_PERMISSION must be true to use a live STRIPE_API_KEY with a free "
+                "FISH_AUDIO_MODEL (only with written permission from Fish Audio)"
+            )
+        if self.premium_free_bytes is None:
+            return "PREMIUM_FREE_BYTES must be a whole number of bytes, 0 or more"
+        if self.premium_paid_bytes is None or self.premium_paid_bytes < self.premium_free_bytes:
+            return "PREMIUM_PAID_BYTES must be a whole number of bytes, not below PREMIUM_FREE_BYTES"
+        if self.config_storage_backend == "json" and self.tts_queue_backend == "redis":
+            return "Premium needs CONFIG_STORAGE_BACKEND=postgres when TTS_QUEUE_BACKEND=redis"
+        return None
+
+    def _parse_byte_limit(self, key: str, default: int) -> int | None:
+        raw_value = (self._getenv(key) or "").strip()
+        if not raw_value:
+            return default
+        return int(raw_value) if raw_value.isdecimal() else None
+
+    def _normalized_secret(self, raw_value: str | None) -> str | None:
+        """Strip whitespace and literal quotes, so a quoted key is still classified by its prefix."""
+        return self._normalized_optional((raw_value or "").strip().strip("\"'"))
+
     @property
     def stream_notifications_enabled(self) -> bool:
         """True only when both Twitch credentials are configured."""
@@ -232,6 +285,10 @@ class Config:
 
         if self.otel_enabled and not self.otel_exporter_otlp_endpoint:
             return False, "OTEL_EXPORTER_OTLP_ENDPOINT not set for OTEL_ENABLED=true"
+
+        premium_error = self._validate_premium()
+        if premium_error is not None:
+            return False, premium_error
 
         return True, ""
 

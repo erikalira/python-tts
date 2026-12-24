@@ -1,5 +1,6 @@
 import json
 from dataclasses import replace
+from datetime import date
 from unittest.mock import AsyncMock, Mock
 
 import pytest
@@ -10,9 +11,11 @@ from src.application.community_voices import CommunityVoice
 from src.application.dto import (
     SPEAK_RESULT_QUEUE_FULL,
     SPEAK_RESULT_QUEUED,
+    SPEAK_RESULT_QUOTA_EXCEEDED,
     VOICE_CONTEXT_RESULT_NOT_IN_CHANNEL,
     VOICE_CONTEXT_RESULT_OK,
     SpeakTextResult,
+    SpeechQuotaDetail,
     VoiceContextResult,
 )
 from src.application.dto.contracts import BotHealthResponseDTO, BotVoiceContextResponseDTO
@@ -47,6 +50,33 @@ async def test_speak_contract_accepts_authenticated_json_request():
 
     assert response.status == 200
     assert response.text == "queued at position 1/1"
+
+
+@pytest.mark.asyncio
+async def test_speak_contract_answers_402_with_plain_text_when_over_quota():
+    use_case = Mock(spec=SpeakTextUseCase)
+    use_case.execute = AsyncMock(
+        return_value=SpeakTextResult(
+            success=False,
+            code=SPEAK_RESULT_QUOTA_EXCEEDED,
+            queued=False,
+            quota=SpeechQuotaDetail(premium=False, remaining_bytes=3, renews_on=date(2027, 1, 1)),
+        )
+    )
+    controller = SpeakController(use_case, auth_token="contract-token")
+    request = _speak_request(
+        headers={"X-Bot-Token": "contract-token"},
+        payload={"text": "hello", "member_id": "123"},
+    )
+
+    response = await controller.handle(request)
+
+    assert response.status == 402
+    assert response.content_type == "text/plain"
+    assert response.text == (
+        "monthly Fish Audio quota exceeded: 3 bytes left, renews on 2027-01-01 (UTC). "
+        "Subscribe with /premium subscribe in Discord or use another voice"
+    )
 
 
 @pytest.mark.asyncio

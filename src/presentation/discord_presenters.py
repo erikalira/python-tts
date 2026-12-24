@@ -19,6 +19,7 @@ from src.application.dto import (
     SPEAK_RESULT_PLAYBACK_TIMEOUT,
     SPEAK_RESULT_QUEUE_FULL,
     SPEAK_RESULT_QUEUED,
+    SPEAK_RESULT_QUOTA_EXCEEDED,
     SPEAK_RESULT_UNKNOWN_ERROR,
     SPEAK_RESULT_USER_LEFT_CHANNEL,
     SPEAK_RESULT_USER_NOT_IN_CHANNEL,
@@ -72,6 +73,13 @@ class DiscordSpeakPresenter:
             return _MESSAGES.text("speak.voice_connection_failed", locale)
         if code == SPEAK_RESULT_VOICE_PERMISSION_DENIED:
             return _MESSAGES.text("speak.voice_permission_denied", locale)
+        if code == SPEAK_RESULT_QUOTA_EXCEEDED and result.quota is not None:
+            return _MESSAGES.text(
+                f"speak.quota_exceeded.{'premium' if result.quota.premium else 'free'}",
+                locale,
+                remaining=result.quota.remaining_bytes,
+                renews_on=result.quota.renews_on.isoformat(),
+            )
         if code == SPEAK_RESULT_UNKNOWN_ERROR:
             return _MESSAGES.text("speak.unknown_error", locale)
         return _MESSAGES.text("speak.unexpected_error", locale)

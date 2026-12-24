@@ -265,6 +265,24 @@ Response behavior:
 - typed request parsing and response mapping now happen before final
   serialization at the HTTP boundary
 
+`402`, only when the bot has a premium subscription configured:
+
+- the monthly Fish Audio quota of `member_id` does not fit the text; nothing was
+  queued or sent to the provider
+- the body is a plain-text message that makes sense on its own, for clients that
+  only show it. Only the status is stable: do not parse the body. There is no
+  result code on the wire, and `402` on `/speak` is reserved for this case.
+  Example body for a user without a subscription:
+
+  ```text
+  monthly Fish Audio quota exceeded: 3 bytes left, renews on 2027-01-01 (UTC). Subscribe with /premium subscribe in Discord or use another voice
+  ```
+- the Desktop App keys on the status and points to `/premium` in Discord. With
+  the local-voice fallback enabled, it speaks locally without showing the
+  message, as for other failures
+- a text accepted here can still be dropped later, without a reply, if earlier
+  queued requests used the remaining quota first
+
 ## Implementation rule
 
 - DTOs define the cross-runtime contract

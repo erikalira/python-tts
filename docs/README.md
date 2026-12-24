@@ -45,6 +45,7 @@ This directory contains the repository's supporting documentation. The root
 - [deploy/DOCKER_POSTGRES_DEPLOY.md](deploy/DOCKER_POSTGRES_DEPLOY.md): run the Discord bot with Docker and Postgres
 - [deploy/SMALL_CLOUD_VM_DEPLOY.md](deploy/SMALL_CLOUD_VM_DEPLOY.md): production release and deploy (`release.sh`, rollback, IAP access) and first-time setup of the small cloud VM — GCP e2-micro (running) or OCI Ampere A1 (provisioned, no instance)
 - [../docker-compose.postgres.yml](../docker-compose.postgres.yml): local Postgres-only compose file for testing `CONFIG_STORAGE_BACKEND=postgres`
+- [deploy/PREMIUM_SUBSCRIPTION.md](deploy/PREMIUM_SUBSCRIPTION.md): Stripe setup, secrets, storage, mapping recovery, going-live prerequisites and rollback for the premium subscription
 - [deploy/BACKUP_AND_RESTORE_DATABASE.md](deploy/BACKUP_AND_RESTORE_DATABASE.md): backup and restore flow for the Dockerized Postgres database
 - [deploy/STAGING_AND_ROLLBACK.md](deploy/STAGING_AND_ROLLBACK.md): staging promotion and rollback flow for the Docker production stack
 - [desktop/WINDOWS_BUILD_GUIDE.md](desktop/WINDOWS_BUILD_GUIDE.md): Windows executable build flow
