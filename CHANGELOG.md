@@ -14,8 +14,24 @@
   Identity Federation) and a deploy key bound to a forced command that only
   accepts `deploy vX.Y.Z`, `rollback` and `health`. One-time setup:
   `scripts/deploy/setup-ci-deploy.sh`.
+- Desktop App: Fish Audio voices. Choose `fish-audio`, then search a voice by
+  name or paste its 32-character `reference_id`. Synthesis and search happen in
+  the bot; the Fish Audio key never reaches the app. Search needs the updated
+  bot.
+- `GET /voices` on the bot searches the Fish Audio public voice library, under
+  the same token rule as `/speak`, with its own rate limit allowance.
+- Desktop App: a bot token field in the settings, stored in Windows Credential
+  Manager. `BOT_SPEAK_TOKEN` keeps working when nothing is stored. New
+  Windows-only dependency: `keyring`.
+- Desktop App: option to use the voice configured in Discord (off by default).
 
 ### Changed
+
+- **The Windows build no longer packages `.env`.** A locally built executable no
+  longer carries the checkout's secrets or defaults: configure the bot URL, user
+  ID and token in the app.
+- The Desktop App does not follow redirects on requests that carry the token.
+- The Desktop App never writes `BOT_SPEAK_TOKEN` in its own environment.
 
 - **Breaking for older Desktop App builds:** `GET /voice-context` now requires
   the same token as `/speak` when `BOT_SPEAK_TOKEN` is configured, and answers
@@ -28,6 +44,8 @@
 
 ### Fixed
 
+- Desktop App: saved settings now apply to hotkey speech immediately. Services
+  were rebuilt with the previous configuration until a restart.
 - `GET /voice-context` no longer discloses a member's server and voice channel
   to callers without the token.
 - The Caddy proxy no longer writes `X-Bot-Token` in plain text to

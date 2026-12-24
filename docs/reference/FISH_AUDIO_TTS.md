@@ -3,10 +3,10 @@
 Reference for the `fish-audio` TTS engine: how to select a voice, how billing
 actually behaves, and what each failure mode means.
 
-The engine is **bot-only**. The Desktop App's local synthesis path supports
+Synthesis happens **in the bot**. The Desktop App can select the engine and
+search voices, but both go through the bot, and its local synthesis path supports
 `pyttsx3` exclusively, so no Fish Audio credential is ever distributed to an
-end-user machine. A Desktop App user reaches Fish Audio by speaking through a
-bot scope that is configured for it.
+end-user machine.
 
 ## Selecting a voice
 
@@ -59,8 +59,16 @@ Only the *shape* is validated. A well-formed id that does not exist remotely is
 accepted here and fails later with a voice-not-found error. Your stored
 `language` is left untouched, because the Fish voice model determines it.
 
-Fish Audio voices do not appear in the Desktop App engine picker: the engine is
-bot-only.
+### From the Desktop App
+
+Choose the `fish-audio` engine, then search by name in the settings or paste a
+`reference_id` into Voice ID (the console dialog takes a pasted id only). The
+search calls the bot's `GET /voices`
+([contract](../architecture/BOT_DESKTOP_HTTP_CONTRACT.md)), which uses the same
+directory and 10-minute cache as the Discord autocomplete, so it spends the
+operator's quota and needs the bot token when one is configured. An empty search
+lists the most used voices in the app's language. See
+[../desktop/DESKTOP_APP_GUIDE.md](../desktop/DESKTOP_APP_GUIDE.md).
 
 ### The voice may not be yours
 

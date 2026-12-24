@@ -32,6 +32,10 @@ pip install -r requirements.txt
 scripts\build\build_clean_architecture.ps1
 ```
 
+The build does not package `.env`, so the executable carries no secrets from your
+checkout. Bot URL, user ID and token are configured in the app. It does bundle
+the `keyring` Windows backend used to store the token.
+
 ## Executable Location
 
 After compilation:
@@ -58,6 +62,9 @@ On first run:
 3. Define the hotkeys
 4. Save the configuration
 5. Start the app from the tray
+
+If the bot requires a token, enter it in the settings (see
+[DESKTOP_APP_GUIDE.md](DESKTOP_APP_GUIDE.md), "Bot token").
 
 ## Troubleshooting
 
