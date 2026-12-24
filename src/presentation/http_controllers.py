@@ -1,9 +1,11 @@
 """HTTP controllers for handling web requests."""
 
 import logging
+import re
 
 from aiohttp import web
 
+from src.application.community_voices import CommunityVoiceDirectory
 from src.application.dto import BotSpeakRequestDTO, SpeakTextInputDTO, VoiceContextQueryDTO
 from src.application.rate_limiting import RateLimiter
 from src.application.runtime_telemetry import NullRuntimeSpanContext, RuntimeTelemetry
@@ -11,9 +13,17 @@ from src.application.use_cases import GetCurrentVoiceContextUseCase, SpeakTextUs
 from src.core.entities import SUPPORTED_TTS_ENGINES, TTSConfig, normalize_fish_audio_reference_id
 from src.core.interfaces import IConfigRepository
 from src.presentation.http_access import check_rate_limit, is_authorized, presented_token, token_fingerprint
-from src.presentation.http_presenters import HTTPSpeakPresenter, HTTPVoiceContextPresenter
+from src.presentation.http_presenters import (
+    HTTPSpeakPresenter,
+    HTTPVoiceContextPresenter,
+    HTTPVoiceSearchPresenter,
+)
 
 logger = logging.getLogger(__name__)
+
+_VOICE_SEARCH_LIMIT = 25
+_MAX_VOICE_QUERY_LENGTH = 100
+_VOICE_LANGUAGE_PATTERN = re.compile(r"[A-Za-z]{2,3}(-[A-Za-z]{2,4})?")
 
 
 class ConfigOverrideError(ValueError):
@@ -228,6 +238,68 @@ class SpeakController:
         if self._config_repository is None:
             return TTSConfig()
         return self._config_repository.get_config(guild_id, user_id=member_id)
+
+
+class VoiceSearchController:
+    """Controller for searching community voices on behalf of bot clients."""
+
+    def __init__(
+        self,
+        voice_directory: CommunityVoiceDirectory,
+        rate_limiter: RateLimiter | None = None,
+        rate_limit_max_requests: int = 0,
+        rate_limit_window_seconds: float = 0,
+        auth_token: str | None = None,
+    ):
+        self._voice_directory = voice_directory
+        self._rate_limiter = rate_limiter
+        self._rate_limit_max_requests = rate_limit_max_requests
+        self._rate_limit_window_seconds = rate_limit_window_seconds
+        self._auth_token = auth_token
+        self._presenter = HTTPVoiceSearchPresenter()
+
+    async def handle(self, request: web.Request) -> web.Response:
+        # Token, rate limit, provider credential, input: in this order, all
+        # before the provider is contacted.
+        token = presented_token(getattr(request, "headers", None))
+        if not is_authorized(token, self._auth_token):
+            logger.warning("[AUTH] HTTP /voices rejected unauthorized request")
+            return web.json_response(self._presenter.unauthorized_payload(), status=401)
+
+        rate_limit_result = check_rate_limit(
+            self._rate_limiter,
+            scope=self._rate_limit_scope(token),
+            limit=self._rate_limit_max_requests,
+            window_seconds=self._rate_limit_window_seconds,
+        )
+        if not rate_limit_result.allowed:
+            logger.warning(
+                "[RATE_LIMIT] HTTP /voices blocked scope=%s retry_after_seconds=%.2f",
+                rate_limit_result.scope,
+                rate_limit_result.retry_after_seconds or 0,
+            )
+            return web.json_response(self._presenter.rate_limited_payload(rate_limit_result), status=429)
+
+        if not self._voice_directory.is_available:
+            return web.json_response(self._presenter.unavailable_payload(), status=503)
+
+        query = request.query.get("query", "")
+        if len(query) > _MAX_VOICE_QUERY_LENGTH:
+            return self._invalid_query("query must be at most 100 characters")
+        language = request.query.get("language")
+        if language is not None and not _VOICE_LANGUAGE_PATTERN.fullmatch(language):
+            return self._invalid_query("language must be a tag such as 'pt' or 'pt-BR'")
+
+        voices = await self._voice_directory.search(query, language=language, limit=_VOICE_SEARCH_LIMIT)
+        return web.json_response(self._presenter.voices_payload(voices[:_VOICE_SEARCH_LIMIT]))
+
+    def _invalid_query(self, message: str) -> web.Response:
+        return web.json_response(self._presenter.invalid_query_payload(message), status=400)
+
+    def _rate_limit_scope(self, token: str | None) -> str:
+        if self._auth_token and token:
+            return f"http:voices:token:{token_fingerprint(token)}"
+        return "http:voices:anonymous"
 
 
 class VoiceContextController:

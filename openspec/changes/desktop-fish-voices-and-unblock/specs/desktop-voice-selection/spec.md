@@ -22,6 +22,10 @@ voice by searching by name or by pasting a `reference_id`.
 The Desktop App SHALL tell the user why a search returned nothing, and SHALL stay
 responsive while a search is running.
 
+#### Scenario: Empty result
+- **WHEN** the bot answers `200` with no voices
+- **THEN** the message says there was no match or Fish Audio did not answer
+
 #### Scenario: Bot without voice search
 - **WHEN** the bot answers `404`
 - **THEN** the app says the bot must be updated and that an id can still be pasted

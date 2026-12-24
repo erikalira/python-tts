@@ -11,6 +11,8 @@ from .contracts import (
     BotRuntimeObservabilityDTO,
     BotSpeakRequestDTO,
     BotVoiceContextResponseDTO,
+    BotVoiceSearchResponseDTO,
+    CommunityVoiceDTO,
     DesktopAppRuntimeStatusDTO,
     DesktopTTSServiceStatusDTO,
     DesktopTTSStatusDTO,
@@ -25,6 +27,7 @@ from .desktop_results import (
     DesktopBotVoiceContextResultDTO,
     DesktopBotVoiceContextStatusDTO,
     DesktopConfigurationSaveResultDTO,
+    DesktopVoiceSearchResultDTO,
 )
 from .results import (
     JOIN_RESULT_MISSING_GUILD_ID,
@@ -101,6 +104,8 @@ __all__ = [
     "BotRuntimeObservabilityDTO",
     "BotSpeakRequestDTO",
     "BotVoiceContextResponseDTO",
+    "BotVoiceSearchResponseDTO",
+    "CommunityVoiceDTO",
     "ConfigureTTSResult",
     "DesktopAppRuntimeStatusDTO",
     "DesktopBotActionResultDTO",
@@ -110,6 +115,7 @@ __all__ = [
     "DesktopConfigurationSaveResultDTO",
     "DesktopTTSServiceStatusDTO",
     "DesktopTTSStatusDTO",
+    "DesktopVoiceSearchResultDTO",
     "DiscordVoiceChannelCacheStatsDTO",
     "HotkeyManagerStatusDTO",
     "HotkeyServiceStatusDTO",

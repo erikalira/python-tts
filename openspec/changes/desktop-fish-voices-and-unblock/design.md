@@ -27,11 +27,18 @@ See proposal.md - Why. Relevant current state:
 
 ### `GET /voices` on the bot, backed by the existing directory
 
-The controller depends on the `CommunityVoiceDirectory` port and reuses
-`http_access` for token and rate limit: authenticate, then limit, then validate,
-then search. The rate limit scope is per token. Without a configured token
-(loopback only) it is open, like the other routes. No CORS preflight, so browsers
-with a token cannot call it, as for `/voice-context`.
+The controller depends on the `CommunityVoiceDirectory` port directly (no
+pass-through use case) and reuses `http_access`: authenticate, limit, check
+`is_available`, validate, search. The rate limit scope is per token. The
+container passes `community_voices or NoCommunityVoiceDirectory()`, the same
+instance Discord autocomplete uses, so the cache is shared. `voices_handler` is a
+required `HTTPServer` argument (wired in `src/bot.py`), so a wiring mistake cannot
+look like an old bot. `CommunityVoice` is mapped to a wire DTO field by field.
+
+Without a configured token (loopback only) the route is open, like the others:
+any local web page can then send a simple GET and spend quota, bounded only by the
+rate limit, though CORS stops it reading the answer. With a token, browsers cannot
+call it (no preflight).
 
 The response is JSON typed by DTOs in `src/application/dto`, with `code` values
 `ok`, `unauthorized`, `rate_limited`, `invalid_query` and
@@ -46,14 +53,28 @@ the port does not report it.
 
 ### Token in the credential store through `keyring`
 
-A small adapter in `src/desktop/adapters` behind a port, used by the
-configuration repository: load = stored value, else `BOT_SPEAK_TOKEN`; save =
-store or delete. `keyring` is declared with `sys_platform == "win32"`, so the bot
-image does not install it. Where it is missing or fails, the environment fallback
-still works and nothing is written in plain text.
+A port declared in `src/desktop/config`, with the only `keyring` import in an
+adapter in `src/desktop/adapters`. The repository gets the port by injection, with
+the real adapter as default wherever it is constructed (`bootstrap.py`,
+`desktop_app.py`). `keyring` is declared with `sys_platform == "win32"`, so the
+bot image does not install it. The adapter uses `WinVaultKeyring` explicitly, so
+configuration or a plugin cannot redirect it to a plain-text backend. Where it is
+missing or fails, the environment fallback still works.
 
-The environment updater must not remove or overwrite a `BOT_SPEAK_TOKEN` the user
-set: clearing the field has to fall back to it.
+- **Origin and intent.** The configuration keeps where the effective token came
+  from (stored or environment), apart from its value. The store is touched only on
+  an explicit edit: unchanged, set or clear. The dialog never prefills the token;
+  it says which origin is in use, takes a new value, and has a "remove stored
+  token" box. Otherwise any save would copy the environment value into the store.
+- **Resolved once** for every load exit, including a missing or corrupt
+  `config.json`.
+- **Outcome.** `save` reports the file and the token results separately, and the
+  settings, main window and initial setup paths show a token failure.
+- **Environment updater** stops reading or writing `BOT_SPEAK_TOKEN`; after a
+  clear, the in-memory configuration re-resolves to it.
+- **Hygiene.** Trim and validate the token from every source (printable ASCII, no
+  whitespace), `repr=False` on the field, log only exception types on request
+  paths, `allow_redirects=False` on every request that carries it.
 
 *Alternative:* `config.json`. Rejected by the maintainer (plain text).
 *Alternative:* DPAPI through `ctypes`. No dependency, but our own secret-handling
@@ -61,7 +82,8 @@ code to maintain.
 
 ### A boolean in the app configuration for the Discord voice
 
-`use_discord_voice`, persisted in `config.json`, default `false`. When true,
+`use_discord_voice`, on the desktop `DiscordConfig` (not the shared core
+`TTSConfig`), persisted in `config.json`, default `false`. When true,
 `build_request` leaves `config_override` empty. Modelling it as a pseudo-engine
 was rejected: it would leak into engine validation and the local fallback. The
 local `pyttsx3` fallback keeps using the app's own settings.
@@ -74,7 +96,21 @@ before saving. The request runs off the Tk thread and the result returns through
 the app's language field. Titles and authors are third-party text: shown as plain
 text and truncated. Only the `reference_id` is stored.
 
+### The build stops packaging `.env`
+
+`build_clean_architecture.ps1` added `.env` with `--add-data`, so a locally built
+executable carried its secrets and overrode the user's environment. The block is
+removed (maintainer's decision). `load_dotenv` stays for source runs.
+
 ## Risks / Trade-offs
+
+- [The token is sent to whatever bot URL is in the form, including for a search
+  before saving] → the dialog and guide say so.
+- [`BOT_SPEAK_TOKEN` is one operator token: anyone given it can speak as any
+  member and spend Fish quota] → state it in the guide; per-user tokens are out of
+  scope.
+- [A local build that relied on the packaged `.env` loses those defaults] →
+  everything it needs has a field in the app.
 
 - [Token holders can spend the operator's Fish Audio quota through search] →
   auth, rate limit, input bounds and the existing 10-minute cache.

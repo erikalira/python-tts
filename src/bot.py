@@ -52,6 +52,7 @@ async def main():
     http_server = HTTPServer(
         speak_handler=container.speak_controller.handle,
         voice_context_handler=container.voice_context_controller.handle,
+        voices_handler=container.voice_search_controller.handle,
         port=config.http_port,
         host=config.http_host,
         observability_snapshot_provider=container.runtime_telemetry.snapshot_payload,
