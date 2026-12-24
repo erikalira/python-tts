@@ -54,4 +54,8 @@ class WindowsCredentialBotTokenStore:
         # Imported here: keyring is a Windows-only dependency.
         from keyring.backends.Windows import WinVaultKeyring  # pyright: ignore[reportMissingImports]
 
-        return WinVaultKeyring()
+        backend = WinVaultKeyring()
+        # keyring defaults to enterprise persistence, which can roam with a
+        # domain profile. The token stays on this machine.
+        backend.persist = "local machine"
+        return backend

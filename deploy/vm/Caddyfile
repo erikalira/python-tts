@@ -4,9 +4,9 @@
 # the bare / route stay private to the host: they describe runtime internals and
 # have no authentication of their own.
 #
-# Authentication stays in the bot: BOT_SPEAK_TOKEN guards /speak and
-# /voice-context. Caddy adds transport security, it does not replace the
-# application token.
+# Authentication stays in the bot: BOT_SPEAK_TOKEN guards /speak,
+# /voice-context and /voices. Caddy adds transport security, it does not replace
+# the application token.
 #
 # Caddy logs request headers and redacts only Cookie, Set-Cookie, Authorization
 # and Proxy-Authorization by default, so X-Bot-Token must be deleted explicitly
@@ -52,6 +52,10 @@
 	}
 
 	handle /voice-context {
+		reverse_proxy 127.0.0.1:{$BOT_HTTP_PORT:10000}
+	}
+
+	handle /voices {
 		reverse_proxy 127.0.0.1:{$BOT_HTTP_PORT:10000}
 	}
 

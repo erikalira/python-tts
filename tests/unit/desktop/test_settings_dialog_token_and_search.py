@@ -23,7 +23,11 @@ class RecordingWidget(DummyWidget):
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
         self.options = dict(kwargs)
+        self.bindings = {}
         RecordingWidget.created.append(self)
+
+    def bind(self, event, handler):
+        self.bindings[event] = handler
 
     def configure(self, **kwargs):
         self.options.update(kwargs)
@@ -138,6 +142,13 @@ def test_search_uses_the_form_and_picking_a_voice_fills_it(widgets):
 
     built = gui._build_config_from_form()
     assert (built.tts.engine, built.tts.voice_id) == ("fish-audio", REFERENCE_ID)
+
+
+def test_search_controls_are_wired_to_their_handlers(widgets):
+    gui = _dialog()
+
+    assert gui._voice_search_button.options["command"] == gui._start_voice_search
+    assert gui._voice_results_widget.bindings["<<ComboboxSelected>>"] == gui._handle_voice_result_selection
 
 
 def test_search_keeps_polling_while_the_request_runs(widgets):

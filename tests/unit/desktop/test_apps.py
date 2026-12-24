@@ -198,6 +198,43 @@ def test_desktop_app_update_services_config_rebuilds_hotkey_manager():
     app._hotkey_manager.initialize.assert_called_once()
 
 
+def _stateful_hotkey_manager() -> Mock:
+    """A hotkey manager whose ``is_active`` follows ``start`` and ``stop``."""
+    manager = Mock()
+    manager.is_active.return_value = False
+    manager.start.side_effect = lambda: setattr(manager.is_active, "return_value", True) or True
+    manager.stop.side_effect = lambda: setattr(manager.is_active, "return_value", False)
+    return manager
+
+
+def test_tray_configure_leaves_only_the_rebuilt_services_in_use():
+    """Applying the settings replaces the hotkey manager and the notifier mid-flow."""
+    old_manager, new_manager = _stateful_hotkey_manager(), _stateful_hotkey_manager()
+    old_manager.start()
+    old_notifier, new_notifier = Mock(), Mock()
+    app = DesktopApp(
+        tts_processor_factory=lambda cfg: Mock(),
+        hotkey_manager_factory=lambda cfg: new_manager,
+        notification_service_factory=lambda cfg: new_notifier,
+    )
+    app._config = DesktopAppConfig.create_default()
+    updated_config = DesktopAppConfig.create_default()
+    updated_config.discord.member_id = "123"
+    app._config_repository = Mock()
+    app._config_service = Mock()
+    app._config_service.get_configuration.return_value = updated_config
+    app._tts_processor = Mock()
+    app._hotkey_manager = old_manager
+    app._notification_service = old_notifier
+
+    app._handle_configure()
+
+    assert app._hotkey_manager is new_manager
+    assert (old_manager.is_active(), new_manager.is_active()) == (False, True)
+    new_notifier.notify_success.assert_called_once()
+    old_notifier.notify_success.assert_not_called()
+
+
 @pytest.mark.parametrize("save_path", ["main_window", "tray"])
 def test_services_are_rebuilt_with_the_saved_configuration(save_path):
     """The next speech request must use the new settings without a restart."""

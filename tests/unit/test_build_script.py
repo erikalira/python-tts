@@ -2,6 +2,8 @@
 
 from pathlib import Path
 
+import pytest
+
 BUILD_SCRIPT = Path(__file__).resolve().parents[2] / "scripts" / "build" / "build_clean_architecture.ps1"
 
 
@@ -17,5 +19,9 @@ def test_build_packages_no_env_file():
     assert "--add-data" not in code
 
 
-def test_build_bundles_the_windows_credential_backend():
-    assert '"--hidden-import", "keyring.backends.Windows"' in _code_lines()
+@pytest.mark.parametrize(
+    "module",
+    ["keyring.backends.Windows", "win32ctypes.pywin32.pywintypes", "win32ctypes.pywin32.win32cred"],
+)
+def test_build_bundles_the_windows_credential_backend(module):
+    assert f'"--hidden-import", "{module}"' in _code_lines()

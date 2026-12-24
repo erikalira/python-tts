@@ -125,6 +125,8 @@ removed (maintainer's decision). `load_dotenv` stays for source runs.
 
 ## Migration Plan
 
-Deploy the bot, then ship the Desktop App. No data migration: a missing
+Deploy the bot, then ship the Desktop App. On the VM, also copy
+`deploy/vm/Caddyfile` to the host by hand and recreate Caddy (a release does not
+ship it); until then `GET /voices` answers `404` over HTTPS. No data migration: a missing
 `use_discord_voice` reads as `false`. Rollback is the previous tag; an older app
 ignores the new config key and the stored credential.

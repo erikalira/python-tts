@@ -366,10 +366,10 @@ class DesktopApp:
             return
         updated_config, applied = self._ui_runtime_coordinator.handle_configure(
             ensure_action_coordinators=self._ensure_action_coordinators,
-            hotkey_manager=self._hotkey_manager,
+            get_hotkey_manager=lambda: self._hotkey_manager,
             get_configuration_coordinator=lambda: self._configuration_coordinator,
             current_config=self._config,
-            notification_service=self._notification_service,
+            get_notification_service=lambda: self._notification_service,
         )
         if applied and updated_config:
             self._config = updated_config

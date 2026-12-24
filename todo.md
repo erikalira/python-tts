@@ -1,6 +1,19 @@
 # TODO
 
-## Branch `fix/voice-context-auth` (release 1.6.0)
+## Branch `feat/desktop-fish-voices` (release 1.6.0)
+
+Change: `openspec/changes/desktop-fish-voices-and-unblock/`.
+
+- [ ] Run `uv lock` (adds `keyring`) and commit `uv.lock`. Until then
+  `uv sync --locked` fails: the image build and the test, security, release and
+  Windows build workflows.
+- [ ] Build the `.exe` on Windows and run task 5.3.
+- [ ] Delete older locally built `.exe` files (they contain `.env`); rotate its
+  secrets if one was shared.
+- [ ] Step 6.4 below must copy the Caddyfile from a commit that has `/voices`
+  (copy again if already done), then check `/voices` answers `401`.
+
+## Branch `fix/voice-context-auth` (merged, release 1.6.0)
 
 Change: `openspec/changes/protect-voice-context-endpoint/`. Task numbers refer to
 its `tasks.md`; commands are in `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md`.

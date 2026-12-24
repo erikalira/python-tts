@@ -132,12 +132,16 @@ class DesktopAppUIRuntimeCoordinator:
         self,
         *,
         ensure_action_coordinators: Callable[[], None],
-        hotkey_manager: HotkeyManagerLike | None,
+        get_hotkey_manager: Callable[[], HotkeyManagerLike | None],
         get_configuration_coordinator: Callable[[], ConfigurationCoordinatorLike | None],
         current_config: DesktopAppConfig,
-        notification_service: NotificationFeedbackPort | None,
+        get_notification_service: Callable[[], NotificationFeedbackPort | None],
     ) -> tuple[DesktopAppConfig | None, bool]:
-        """Handle configure requests from tray or fallback UI flow."""
+        """Handle configure requests from tray or fallback UI flow.
+
+        Applying a configuration replaces the hotkey manager and the notification
+        service, so both are looked up when used, not captured on entry.
+        """
         if self._main_window:
             self._main_window.focus()
             self._main_window.push_log("Configuration action requested from tray")
@@ -147,7 +151,7 @@ class DesktopAppUIRuntimeCoordinator:
         ensure_action_coordinators()
         configuration_coordinator = get_configuration_coordinator()
 
-        active_hotkey_manager = hotkey_manager
+        active_hotkey_manager = get_hotkey_manager()
         hotkeys_were_active = active_hotkey_manager is not None and active_hotkey_manager.is_active()
         if active_hotkey_manager is not None and hotkeys_were_active:
             active_hotkey_manager.stop()
@@ -156,19 +160,33 @@ class DesktopAppUIRuntimeCoordinator:
             logger.error("[DESKTOP_APP] Configuration coordinator is unavailable")
             return None, False
 
+        def resume_hotkeys() -> None:
+            manager = get_hotkey_manager()
+            if manager is not None:
+                manager.start()
+
+        def are_hotkeys_active() -> bool:
+            manager = get_hotkey_manager()
+            return manager is not None and manager.is_active()
+
+        def notify_error(title: str, message: str) -> None:
+            service = get_notification_service()
+            if service is not None:
+                service.notify_error(title, message)
+
+        def notify_success(title: str, message: str) -> None:
+            service = get_notification_service()
+            if service is not None:
+                service.notify_success(title, message)
+
         return configuration_coordinator.reconfigure(
             current_config=current_config,
             hotkeys_were_active=hotkeys_were_active,
-            resume_hotkeys=lambda: self._resume_hotkeys(hotkey_manager),
-            notify_error=notification_service.notify_error if notification_service else None,
-            notify_success=notification_service.notify_success if notification_service else None,
-            are_hotkeys_active=hotkey_manager.is_active if hotkey_manager else None,
+            resume_hotkeys=resume_hotkeys,
+            notify_error=notify_error,
+            notify_success=notify_success,
+            are_hotkeys_active=are_hotkeys_active,
         )
-
-    @staticmethod
-    def _resume_hotkeys(hotkey_manager: HotkeyManagerLike | None) -> None:
-        if hotkey_manager is not None:
-            hotkey_manager.start()
 
     def drain_queued_actions(self) -> None:
         """Run all queued UI actions without blocking the Tk main loop."""

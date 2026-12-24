@@ -248,12 +248,15 @@ class _FakeVault:
     """Stand-in for keyring's WinVaultKeyring, which needs Windows."""
 
     passwords: ClassVar[dict[tuple[str, str], str]] = {}
+    written_with: ClassVar[list[str]] = []
+    persist = "enterprise"  # keyring's default
 
     def get_password(self, service, username):
         return self.passwords.get((service, username))
 
     def set_password(self, service, username, password):
         self.passwords[(service, username)] = password
+        self.written_with.append(self.persist)
 
     def delete_password(self, service, username):
         del self.passwords[(service, username)]
@@ -278,6 +281,16 @@ def test_adapter_round_trips_through_the_windows_vault(monkeypatch):
     store.delete()
 
     assert store.load() is None
+
+
+def test_adapter_keeps_the_token_on_this_machine(monkeypatch):
+    _FakeVault.passwords = {}
+    _FakeVault.written_with = []
+    _install_backend(monkeypatch, _FakeVault)
+
+    WindowsCredentialBotTokenStore().save(SECRET)
+
+    assert _FakeVault.written_with == ["local machine"]
 
 
 @pytest.mark.parametrize("operation", ["load", "save", "delete"])

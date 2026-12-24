@@ -28,6 +28,8 @@ Out of scope:
 | `DISCORD_TOKEN` | Grants control of the bot account. | Secret manager or restricted `.env`, never logged, never committed. |
 | `/speak` endpoint | Can enqueue audio into Discord voice channels. | bind address, shared token, rate limit, payload limits, CORS allowlist. |
 | `/voice-context` endpoint | Discloses a member's voice presence (server and channel) from their member id. | shared token, rate limit per token. |
+| `/voices` endpoint | Spends the operator's Fish Audio quota on each search of the public voice library. | shared token, rate limit per token, bounded query and language, short-lived cache. |
+| Desktop bot token | Lets its holder speak as any member, read voice presence and search voices. | Windows Credential Manager, local machine persistence; or `BOT_SPEAK_TOKEN`. Never in `config.json` or logs. |
 | Redis queue | Carries queued speech items and processing leases. | private network, credentials when exposed, key prefix, TTLs. |
 | Postgres config | Stores durable bot configuration preferences. | private network, credentials, backup and restore controls. |
 | Desktop config | Stores bot URL and caller identity preferences. | local user profile permissions, no privileged secrets by default. |
@@ -78,6 +80,9 @@ External systems:
 8. A bad release image is deployed and must be rolled back to a known-good tag.
 9. Caller asks `/voice-context` about member ids to track where people are in
    voice.
+10. Caller repeats `/voices` searches to spend the provider quota.
+11. A wrong or hostile bot URL in the Desktop App receives the token, including
+    from a voice search made before saving.
 
 ## Runtime Controls
 
@@ -95,6 +100,13 @@ Required controls for `/speak` before treating it as internet or LAN exposed:
 `/voice-context` requires the same shared token when one is configured, checked
 before the member is looked up, and is rate limited per token. Holders of the
 token can still see any member's voice presence.
+
+`/voices` follows the same token rule, with its own rate limit allowance per
+token. Without a configured token (loopback only) it is open, and a local web
+page can spend quota within that limit, though CORS stops it reading the answer.
+
+The Desktop App does not follow redirects on requests that carry the token. A
+plain `http://` bot URL sends it unencrypted, so use HTTPS for a remote bot.
 
 Operational controls:
 
@@ -115,7 +127,7 @@ Logs may include:
 Logs must not include:
 
 - `DISCORD_TOKEN`
-- shared `/speak` token (also used by `/voice-context`); a reverse proxy that
+- shared `/speak` token (also used by `/voice-context` and `/voices`); a reverse proxy that
   logs headers must delete `X-Bot-Token` from access and error logs
 - request authorization headers
 - full `/speak` text payloads

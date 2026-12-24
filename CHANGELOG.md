@@ -29,7 +29,9 @@
 
 - **The Windows build no longer packages `.env`.** A locally built executable no
   longer carries the checkout's secrets or defaults: configure the bot URL, user
-  ID and token in the app.
+  ID and token in the app. **Action required:** `.exe` files built locally by
+  earlier versions contain the `.env` of the checkout that built them. Delete
+  them, and if one was ever shared, rotate every secret that `.env` held.
 - The Desktop App does not follow redirects on requests that carry the token.
 - The Desktop App never writes `BOT_SPEAK_TOKEN` in its own environment.
 
@@ -53,7 +55,8 @@
   release does not ship the Caddyfile, so copy it to the host, recreate (restart)
   Caddy, purge the old logs and rotate the token in the bot and the Desktop App,
   in the order given in `docs/deploy/SMALL_CLOUD_VM_DEPLOY.md` ("Removing a
-  logged X-Bot-Token").
+  logged X-Bot-Token"). The same copy also publishes `GET /voices`: without it,
+  voice search over HTTPS answers `404`.
 - A token header containing non-ASCII characters is rejected with `401` instead
   of failing with `500`.
 - `Deploy Cloud VM` no longer stops when the instance publishes no SSH host
