@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Configuration models for the Desktop App."""
 
+import logging
 import os
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -9,6 +10,10 @@ from dotenv import load_dotenv
 
 from src.core.entities import TTSConfig
 from src.core.timeouts import DEFAULT_DESKTOP_HTTP_REQUEST_TIMEOUT_SECONDS
+
+from .bot_token import BotTokenEdit, BotTokenOrigin, InvalidBotTokenError, normalize_bot_token
+
+logger = logging.getLogger(__name__)
 
 # Load environment variables from .env file once for Desktop App defaults.
 load_dotenv(Path(__file__).resolve().parents[3] / ".env", override=True)
@@ -25,11 +30,17 @@ def get_default_discord_bot_url() -> str:
 
 
 def get_default_bot_speak_token() -> str | None:
-    """Return the optional shared token used by Desktop App calls to /speak."""
-    token = os.getenv("BOT_SPEAK_TOKEN")
-    if token and token.strip():
-        return token.strip()
-    return None
+    """Return the shared bot token from the environment, when set and well formed."""
+    try:
+        return normalize_bot_token(os.getenv("BOT_SPEAK_TOKEN"))
+    except InvalidBotTokenError as exc:
+        logger.warning("[CONFIG] Ignoring BOT_SPEAK_TOKEN: %s", exc)
+        return None
+
+
+def get_default_bot_speak_token_origin() -> BotTokenOrigin:
+    """Return the origin matching ``get_default_bot_speak_token``."""
+    return BotTokenOrigin.ENVIRONMENT if get_default_bot_speak_token() else BotTokenOrigin.NONE
 
 
 @dataclass
@@ -38,7 +49,12 @@ class DiscordConfig:
 
     bot_url: str = field(default_factory=get_default_discord_bot_url)
     member_id: str | None = None
-    speak_token: str | None = field(default_factory=get_default_bot_speak_token)
+    # repr=False: the configuration may end up in a log line or a traceback.
+    speak_token: str | None = field(default_factory=get_default_bot_speak_token, repr=False)
+    speak_token_origin: BotTokenOrigin = field(default_factory=get_default_bot_speak_token_origin)
+    speak_token_edit: BotTokenEdit = BotTokenEdit.UNCHANGED
+    # When set, speech requests carry no voice configuration.
+    use_discord_voice: bool = False
 
 
 @dataclass

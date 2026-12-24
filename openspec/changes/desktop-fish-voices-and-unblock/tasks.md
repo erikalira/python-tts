@@ -9,9 +9,9 @@
 
 ## 1. Bot voice search endpoint
 
-- [ ] 1.1 Add the response DTOs, controller, presenter, route and container and `src/bot.py` wiring for `GET /voices`; verify with unit tests for 200, 401, 429, 400, 503 and the check order
-- [ ] 1.2 Extend the bot/desktop contract test with the exact payloads for 200, 400, 401, 429 and 503 and verify it passes
-- [ ] 1.3 Document `GET /voices` in `docs/architecture/BOT_DESKTOP_HTTP_CONTRACT.md`, including the ambiguous empty list; verify the examples match the contract test
+- [x] 1.1 Add the response DTOs, controller, presenter, route and container and `src/bot.py` wiring for `GET /voices`; verify with unit tests for 200, 401, 429, 400, 503 and the check order
+- [x] 1.2 Extend the bot/desktop contract test with the exact payloads for 200, 400, 401, 429 and 503 and verify it passes
+- [x] 1.3 Document `GET /voices` in `docs/architecture/BOT_DESKTOP_HTTP_CONTRACT.md`, including the ambiguous empty list; verify the examples match the contract test
 
 ## 2. Desktop bot token
 

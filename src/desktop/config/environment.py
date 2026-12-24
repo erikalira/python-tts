@@ -22,10 +22,8 @@ class EnvironmentUpdater:
         else:
             os.environ.pop("DISCORD_MEMBER_ID", None)
 
-        if config.discord.speak_token:
-            os.environ["BOT_SPEAK_TOKEN"] = config.discord.speak_token
-        else:
-            os.environ.pop("BOT_SPEAK_TOKEN", None)
+        # BOT_SPEAK_TOKEN is never written: it is the user's fallback, and a
+        # stored token must not leak into child processes.
 
         os.environ["TTS_ENGINE"] = config.tts.engine
         os.environ["TTS_LANGUAGE"] = config.tts.language

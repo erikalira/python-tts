@@ -9,6 +9,7 @@ from src.application.dto import DesktopConfigurationSaveResultDTO
 
 from ..config.desktop_config import (
     DesktopAppConfig,
+    describe_bot_token_failure,
 )
 from ..gui.configuration_service import ConfigurationService
 from .configuration_application import DesktopConfigurationApplicationService
@@ -40,7 +41,10 @@ class DesktopConfigurationCoordinator:
         if not updated_config:
             return False, current_config
 
-        self._configuration_application.apply(updated_config)
+        outcome = self._configuration_application.apply(updated_config)
+        token_failure = describe_bot_token_failure(outcome.token)
+        if token_failure:
+            self._config_service.show_warning("Desktop App", token_failure)
         return True, updated_config
 
     def save_from_ui(self, updated_config: DesktopAppConfig) -> DesktopConfigurationSaveResultDTO:
@@ -51,15 +55,16 @@ class DesktopConfigurationCoordinator:
             logger.error("[DESKTOP_APP] Invalid configuration received from the interface: %s", message)
             return DesktopConfigurationSaveResultDTO(success=False, message=message)
 
-        save_success = self._configuration_application.apply(updated_config)
+        outcome = self._configuration_application.apply(updated_config)
         logger.info("[DESKTOP_APP] Configuration saved from the main panel")
         return DesktopConfigurationSaveResultDTO(
             success=True,
             message=(
                 "Configuration applied successfully"
-                if save_success
+                if outcome.file_saved
                 else "Configuration applied, but the file could not be persisted"
             ),
+            warning=describe_bot_token_failure(outcome.token),
         )
 
     def reconfigure(
@@ -92,9 +97,16 @@ class DesktopConfigurationCoordinator:
                 resume_hotkeys()
             return None, False
 
-        self._configuration_application.apply(updated_config)
+        outcome = self._configuration_application.apply(updated_config)
         if hotkeys_were_active and are_hotkeys_active and not are_hotkeys_active():
             resume_hotkeys()
+
+        token_failure = describe_bot_token_failure(outcome.token)
+        if token_failure:
+            if notify_error:
+                notify_error("Desktop App", token_failure)
+            self._config_service.show_warning("Desktop App", token_failure)
+            return updated_config, True
 
         logger.info("[DESKTOP_APP] Configuration updated successfully")
         if notify_success:
