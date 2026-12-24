@@ -1,12 +1,17 @@
 from unittest.mock import Mock
 
 from src.desktop.app.configuration_application import DesktopConfigurationApplicationService
-from src.desktop.config.desktop_config import DesktopAppConfig
+from src.desktop.config.desktop_config import (
+    BotTokenSaveResult,
+    ConfigurationSaveOutcome,
+    DesktopAppConfig,
+)
 
 
 def test_configuration_application_service_applies_config_side_effects():
     repository = Mock()
-    repository.save.return_value = True
+    outcome = ConfigurationSaveOutcome(file_saved=True, token=BotTokenSaveResult.UNCHANGED)
+    repository.save.return_value = outcome
     environment_updater = Mock()
     update_services = Mock()
     service = DesktopConfigurationApplicationService(
@@ -19,15 +24,16 @@ def test_configuration_application_service_applies_config_side_effects():
 
     result = service.apply(config)
 
-    assert result is True
+    assert result is outcome
     repository.save.assert_called_once_with(config)
     environment_updater.update_from_config.assert_called_once_with(config)
-    update_services.assert_called_once_with()
+    update_services.assert_called_once_with(config)
 
 
 def test_configuration_application_service_keeps_applying_side_effects_when_save_fails():
     repository = Mock()
-    repository.save.return_value = False
+    outcome = ConfigurationSaveOutcome(file_saved=False, token=BotTokenSaveResult.UNCHANGED)
+    repository.save.return_value = outcome
     environment_updater = Mock()
     update_services = Mock()
     service = DesktopConfigurationApplicationService(
@@ -36,11 +42,13 @@ def test_configuration_application_service_keeps_applying_side_effects_when_save
         environment_updater=environment_updater,
     )
 
-    result = service.apply(DesktopAppConfig.create_default())
+    config = DesktopAppConfig.create_default()
 
-    assert result is False
+    result = service.apply(config)
+
+    assert result is outcome
     environment_updater.update_from_config.assert_called_once()
-    update_services.assert_called_once_with()
+    update_services.assert_called_once_with(config)
 
 
 def test_configuration_application_service_delegates_validation():

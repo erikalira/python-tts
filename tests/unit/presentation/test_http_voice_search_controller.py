@@ -166,3 +166,7 @@ async def test_checks_run_in_order_token_limit_credential_input():
 
     # The unauthorized call did not consume the allowance.
     assert statuses == [401, 503, 429]
+
+
+# aiohttp types Response.text as optional; json_response always sets it.
+# pyright: reportArgumentType=false

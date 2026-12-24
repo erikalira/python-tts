@@ -110,7 +110,7 @@ class GUIConfig(ConfigInterface):
         self._voice_search_factory = voice_search_factory
         self._voice_search_thread: threading.Thread | None = None
         self._voice_search_running = False
-        # object: only configure() is used, and only when the widget has it.
+        # object: only configure() is used, looked up at call time.
         self._voice_search_button: object = None
         self._voice_results_widget: object = None
         self._voices_by_label: dict[str, CommunityVoiceDTO] = {}
@@ -440,15 +440,17 @@ class GUIConfig(ConfigInterface):
 
     def _set_voice_search_running(self, running: bool) -> None:
         self._voice_search_running = running
-        if hasattr(self._voice_search_button, "configure"):
-            self._voice_search_button.configure(state="disabled" if running else "normal")
+        configure = getattr(self._voice_search_button, "configure", None)
+        if callable(configure):
+            configure(state="disabled" if running else "normal")
 
     def _show_voice_search_result(self, result: DesktopVoiceSearchResultDTO) -> None:
         self._voices_by_label = {
             _voice_label(position, voice): voice for position, voice in enumerate(result.voices, start=1)
         }
-        if hasattr(self._voice_results_widget, "configure"):
-            self._voice_results_widget.configure(values=list(self._voices_by_label))
+        configure = getattr(self._voice_results_widget, "configure", None)
+        if callable(configure):
+            configure(values=list(self._voices_by_label))
         if self.voice_result_var is not None:
             self.voice_result_var.set("")
         if self.voice_search_status_var is not None:
@@ -580,9 +582,7 @@ class GUIConfig(ConfigInterface):
             show_notifications=bool(show_notifications_var.get()),
             console_logs=bool(console_logs_var.get()),
             local_tts_enabled=bool(local_tts_enabled_var.get()),
-            use_discord_voice=(
-                None if self.use_discord_voice_var is None else bool(self.use_discord_voice_var.get())
-            ),
+            use_discord_voice=(None if self.use_discord_voice_var is None else bool(self.use_discord_voice_var.get())),
             bot_token_input="" if self.bot_token_var is None else self.bot_token_var.get(),
             remove_stored_bot_token=self.remove_token_var is not None and bool(self.remove_token_var.get()),
         )

@@ -180,9 +180,7 @@ class ConfigurationRepository:
                 result = BotTokenSaveResult.SAVED
         except (CredentialStoreError, InvalidBotTokenError) as exc:
             logger.error("[CONFIG] Failed to update the stored bot token: %s", type(exc).__name__)
-            result = (
-                BotTokenSaveResult.REMOVE_FAILED if edit is BotTokenEdit.CLEAR else BotTokenSaveResult.SAVE_FAILED
-            )
+            result = BotTokenSaveResult.REMOVE_FAILED if edit is BotTokenEdit.CLEAR else BotTokenSaveResult.SAVE_FAILED
 
         self._resolve_bot_token(discord)
         discord.speak_token_edit = BotTokenEdit.UNCHANGED

@@ -122,6 +122,12 @@ def build_fake_ttk_module():
 
 
 @pytest.fixture(autouse=True)
+def blank_token_prompt(monkeypatch):
+    """The console dialog reads the token with getpass, which would open the tty."""
+    monkeypatch.setattr("src.desktop.gui.settings_console_dialog.getpass.getpass", lambda _prompt: "")
+
+
+@pytest.fixture(autouse=True)
 def prevent_real_messageboxes(monkeypatch):
     calls = {"info": [], "error": []}
     monkeypatch.setattr(
@@ -140,7 +146,7 @@ def test_console_config_keeps_existing_values_when_inputs_are_blank(monkeypatch)
     config.discord.member_id = "123"
     config.discord.bot_url = "http://bot"
     config.tts = replace(config.tts, engine="gtts", language="pt", voice_id="voice", rate=180)
-    responses = iter(["", "", "", "", "", "", "", "", "", ""])
+    responses = iter(["", "", "", "", "", "", "", "", "", "", ""])
 
     monkeypatch.setattr("builtins.input", lambda _prompt: next(responses))
 
