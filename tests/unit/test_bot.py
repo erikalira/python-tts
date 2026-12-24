@@ -41,6 +41,7 @@ class TestBot:
             mock_container.readiness_payload = AsyncMock(return_value={"status": "ready", "dependencies": []})
             mock_container.speak_controller.handle = AsyncMock()
             mock_container.voice_context_controller.handle = AsyncMock()
+            mock_container.voice_search_controller.handle = AsyncMock()
             mock_container.shutdown = AsyncMock()
             mock_container.discord_client = Mock()
             # Make start raise an exception to stop the bot from running
@@ -60,6 +61,7 @@ class TestBot:
             MockHTTPServer.assert_called_once_with(
                 speak_handler=mock_container.speak_controller.handle,
                 voice_context_handler=mock_container.voice_context_controller.handle,
+                voices_handler=mock_container.voice_search_controller.handle,
                 port=10000,
                 host="127.0.0.1",
                 observability_snapshot_provider=mock_container.runtime_telemetry.snapshot_payload,

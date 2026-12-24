@@ -134,6 +134,8 @@ class TestContainerWiring:
         assert container.discord_commands._community_voices is container.community_voices
         assert container.discord_commands._config_handler._community_voices is container.community_voices
         assert container.discord_commands._server_config_handler._community_voices is container.community_voices
+        # GET /voices shares that instance, and therefore its cache.
+        assert container.voice_search_controller._voice_directory is container.community_voices
 
     def test_no_fish_settings_when_no_key_is_configured(self, tmp_path):
         from src.bot_runtime.settings import Config
@@ -143,6 +145,7 @@ class TestContainerWiring:
         assert container.tts_engine._fish_audio is None
         assert container.community_voices is None
         assert container.discord_commands._community_voices.is_available is False
+        assert container.voice_search_controller._voice_directory.is_available is False
 
     def test_container_warns_about_third_party_retention(self, tmp_path, caplog):
         """An operator must not be able to enable this engine silently."""
@@ -190,6 +193,10 @@ class TestContainerWiring:
         assert container.voice_context_controller._rate_limiter is container.rate_limiter
         assert container.voice_context_controller._rate_limit_max_requests == 5
         assert container.voice_context_controller._rate_limit_window_seconds == config.rate_limit_window_seconds
+        assert container.voice_search_controller._auth_token == "http-secret"
+        assert container.voice_search_controller._rate_limiter is container.rate_limiter
+        assert container.voice_search_controller._rate_limit_max_requests == 5
+        assert container.voice_search_controller._rate_limit_window_seconds == config.rate_limit_window_seconds
 
 
 STREAM_CREDENTIALS = ["TWITCH_CLIENT_ID=test-id", "TWITCH_CLIENT_SECRET=test-secret"]

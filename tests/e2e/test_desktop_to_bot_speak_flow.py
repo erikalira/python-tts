@@ -23,7 +23,9 @@ async def test_desktop_voice_context_check_authenticates_against_a_local_bot(moc
         rate_limit_window_seconds=10,
         auth_token="e2e-token",
     )
-    http_server = HTTPServer(speak_handler=AsyncMock(), voice_context_handler=controller.handle, port=0)
+    http_server = HTTPServer(
+        speak_handler=AsyncMock(), voice_context_handler=controller.handle, voices_handler=AsyncMock(), port=0
+    )
     runner = web.AppRunner(http_server._build_app())
     await runner.setup()
     site = web.TCPSite(runner, "127.0.0.1", 0)
@@ -65,6 +67,7 @@ async def test_desktop_client_posts_speak_request_to_bot_http_endpoint():
     http_server = HTTPServer(
         speak_handler=controller.handle,
         voice_context_handler=AsyncMock(return_value=web.json_response({"success": True, "code": "ok"})),
+        voices_handler=AsyncMock(),
         port=0,
     )
     app = http_server._build_app()

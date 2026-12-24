@@ -12,6 +12,7 @@ def test_bot_health_endpoint_smoke():
     server = HTTPServer(
         speak_handler=AsyncMock(),
         voice_context_handler=AsyncMock(),
+        voices_handler=AsyncMock(),
         port=10000,
         observability_snapshot_provider=lambda: {"status": "enabled"},
     )
