@@ -2,16 +2,70 @@
 
 from __future__ import annotations
 
-from typing import Any
+import logging
+import queue
+import threading
+from collections.abc import Callable
+from typing import TYPE_CHECKING, Any, Protocol
 
+if TYPE_CHECKING:
+    import tkinter
+
+from src.application.dto import CommunityVoiceDTO, DesktopVoiceSearchResultDTO
 from src.application.tts_voice_catalog import TTSCatalog, TTSVoiceOption
 from src.infrastructure.tts.voice_catalog import RuntimeTTSCatalog
 
-from ..config.desktop_config import ConfigurationValidator, DesktopAppConfig
+from ..config.desktop_config import BotTokenOrigin, ConfigurationValidator, DesktopAppConfig
+from ..services.discord_bot_client import HttpDiscordBotClient
 from .config_dialog_contracts import ConfigInterface
 from .config_dialog_presenter import ConfigDialogsPresenter
 from .config_helpers import build_updated_config
 from .settings_console_dialog import ConsoleConfig
+
+logger = logging.getLogger(__name__)
+
+_TOKEN_ORIGIN_TEXT = {
+    BotTokenOrigin.STORED: "Token in use: stored in Windows Credential Manager",
+    BotTokenOrigin.ENVIRONMENT: "Token in use: BOT_SPEAK_TOKEN environment variable",
+    BotTokenOrigin.NONE: "Token in use: none",
+}
+_SEARCH_POLL_INTERVAL_MS = 100
+_MAX_VOICE_TITLE_CHARS = 40
+_MAX_VOICE_AUTHOR_CHARS = 20
+
+
+class _TextVariable(Protocol):
+    def get(self) -> str: ...
+
+    def set(self, value: str) -> None: ...
+
+
+class _FlagVariable(Protocol):
+    def get(self) -> bool: ...
+
+    def set(self, value: bool) -> None: ...
+
+
+class VoiceSearchClient(Protocol):
+    """What the settings dialog needs to search community voices."""
+
+    def search_voices(self, query: str, *, language: str) -> DesktopVoiceSearchResultDTO:
+        """Return the voices matching the query, or why there are none."""
+        ...
+
+
+def _clip(text: str, limit: int) -> str:
+    """Make third-party text safe to show: printable only, truncated."""
+    printable = "".join(character for character in text if character.isprintable())
+    return printable if len(printable) <= limit else printable[: limit - 3] + "..."
+
+
+def _voice_label(position: int, voice: CommunityVoiceDTO) -> str:
+    label = f"{position}. {_clip(voice.title, _MAX_VOICE_TITLE_CHARS)}"
+    if voice.author:
+        label += f" - {_clip(voice.author, _MAX_VOICE_AUTHOR_CHARS)}"
+    languages = _clip(", ".join(voice.languages), _MAX_VOICE_AUTHOR_CHARS)
+    return f"{label} ({languages})" if languages else label
 
 
 class GUIConfig(ConfigInterface):
@@ -19,7 +73,11 @@ class GUIConfig(ConfigInterface):
 
     _MAX_NOTEBOOK_TAB_HEIGHT = 200
 
-    def __init__(self, tts_catalog: TTSCatalog | None = None) -> None:
+    def __init__(
+        self,
+        tts_catalog: TTSCatalog | None = None,
+        voice_search_factory: Callable[[DesktopAppConfig], VoiceSearchClient] = HttpDiscordBotClient,
+    ) -> None:
         self.root: Any | None = None
         self.config: DesktopAppConfig | None = None
         self.result: DesktopAppConfig | None = None
@@ -42,6 +100,20 @@ class GUIConfig(ConfigInterface):
         self.console_logs_var: Any | None = None
         self.local_tts_enabled_var: Any | None = None
         self._voice_options_by_label: dict[str, TTSVoiceOption] = {}
+        self.bot_token_var: _TextVariable | None = None
+        self.remove_token_var: _FlagVariable | None = None
+        self.token_origin_var: _TextVariable | None = None
+        self.use_discord_voice_var: _FlagVariable | None = None
+        self.voice_search_var: _TextVariable | None = None
+        self.voice_search_status_var: _TextVariable | None = None
+        self.voice_result_var: _TextVariable | None = None
+        self._voice_search_factory = voice_search_factory
+        self._voice_search_thread: threading.Thread | None = None
+        self._voice_search_running = False
+        # object: only configure() is used, and only when the widget has it.
+        self._voice_search_button: object = None
+        self._voice_results_widget: object = None
+        self._voices_by_label: dict[str, CommunityVoiceDTO] = {}
 
     def show_config(self, config: DesktopAppConfig) -> DesktopAppConfig | None:
         from . import tk_support as compat
@@ -173,6 +245,7 @@ class GUIConfig(ConfigInterface):
         compat.ttk.Label(parent, text="Bot URL:").pack(anchor="w", pady=(0, 5))
         self.bot_url_var = compat.tk.StringVar(value=self.config.discord.bot_url)
         compat.ttk.Entry(parent, textvariable=self.bot_url_var, width=50).pack(fill="x", pady=(0, 10))
+        self._create_bot_token_fields(parent)
         compat.ttk.Label(
             parent,
             text=(
@@ -185,11 +258,60 @@ class GUIConfig(ConfigInterface):
             font=("Arial", 8),
         ).pack(anchor="w", pady=(10, 0))
 
+    def _create_bot_token_fields(self, parent: tkinter.Misc) -> None:
+        from . import tk_support as compat
+
+        if not self.config:
+            return
+        compat.ttk.Label(parent, text="New bot token (leave blank to keep the current one):").pack(
+            anchor="w", pady=(0, 5)
+        )
+        # Never prefilled: the current token is not shown.
+        self.bot_token_var = compat.tk.StringVar(value="")
+        compat.ttk.Entry(parent, textvariable=self.bot_token_var, width=50, show="*").pack(fill="x", pady=(0, 5))
+        self.token_origin_var = compat.tk.StringVar(value=_TOKEN_ORIGIN_TEXT[self.config.discord.speak_token_origin])
+        compat.ttk.Label(parent, textvariable=self.token_origin_var, font=("Arial", 8)).pack(anchor="w")
+        self.remove_token_var = compat.tk.BooleanVar(value=False)
+        compat.ttk.Checkbutton(parent, text="Remove stored token", variable=self.remove_token_var).pack(
+            anchor="w", pady=(0, 5)
+        )
+        compat.ttk.Label(
+            parent,
+            text=(
+                "The token is sent to the Bot URL above, also when searching voices before saving. "
+                "Use HTTPS for a remote bot."
+            ),
+            wraplength=400,
+            justify="left",
+            font=("Arial", 8),
+        ).pack(anchor="w", pady=(0, 10))
+
+    def show_saved_token_state(self, config: DesktopAppConfig, *, keep_input: bool) -> None:
+        """Adopt a saved configuration in a form that stays open.
+
+        ``keep_input`` leaves the typed token in place so a failed save can be
+        retried; otherwise a later save would write it again.
+        """
+        self.config = config
+        if not keep_input:
+            if self.bot_token_var is not None:
+                self.bot_token_var.set("")
+            if self.remove_token_var is not None:
+                self.remove_token_var.set(False)
+        if self.token_origin_var is not None:
+            self.token_origin_var.set(_TOKEN_ORIGIN_TEXT[config.discord.speak_token_origin])
+
     def _create_tts_tab(self, parent: Any) -> None:
         from . import tk_support as compat
 
         if not self.config:
             return
+        self.use_discord_voice_var = compat.tk.BooleanVar(value=self.config.discord.use_discord_voice)
+        compat.ttk.Checkbutton(
+            parent,
+            text="Use the voice configured in Discord (the settings below are not sent to the bot)",
+            variable=self.use_discord_voice_var,
+        ).pack(anchor="w", pady=(0, 10))
         compat.ttk.Label(parent, text="Bot voice engine:").pack(anchor="w", pady=(0, 5))
         self.engine_var = compat.tk.StringVar(value=self.config.tts.engine)
         compat.ttk.Combobox(
@@ -235,9 +357,115 @@ class GUIConfig(ConfigInterface):
         compat.ttk.Label(parent, text="Voice ID:").pack(anchor="w", pady=(0, 5))
         self.voice_id_var = compat.tk.StringVar(value=self.config.tts.voice_id)
         compat.ttk.Entry(parent, textvariable=self.voice_id_var, width=50).pack(fill="x", pady=(0, 10))
+        self._create_voice_search_fields(parent)
         compat.ttk.Label(parent, text="Speed (50-400):").pack(anchor="w", pady=(0, 5))
         self.rate_var = compat.tk.StringVar(value=str(self.config.tts.rate))
         compat.ttk.Entry(parent, textvariable=self.rate_var, width=50).pack(fill="x", pady=(0, 10))
+
+    def _create_voice_search_fields(self, parent: tkinter.Misc) -> None:
+        from . import tk_support as compat
+
+        compat.ttk.Label(parent, text="Search Fish Audio voices by name (blank: most used):").pack(
+            anchor="w", pady=(0, 5)
+        )
+        self.voice_search_var = compat.tk.StringVar(value="")
+        compat.ttk.Entry(parent, textvariable=self.voice_search_var, width=50).pack(fill="x", pady=(0, 5))
+        search_button = compat.ttk.Button(parent, text="Search", command=self._start_voice_search)
+        search_button.pack(anchor="w", pady=(0, 5))
+        self._voice_search_button = search_button
+        self.voice_search_status_var = compat.tk.StringVar(value="Or paste a reference_id in Voice ID.")
+        compat.ttk.Label(
+            parent, textvariable=self.voice_search_status_var, wraplength=420, justify="left", font=("Arial", 8)
+        ).pack(anchor="w", pady=(0, 5))
+        self.voice_result_var = compat.tk.StringVar(value="")
+        results = compat.ttk.Combobox(parent, textvariable=self.voice_result_var, values=[], state="readonly")
+        results.pack(fill="x", pady=(0, 10))
+        if hasattr(results, "bind"):
+            results.bind("<<ComboboxSelected>>", self._handle_voice_result_selection)
+        self._voice_results_widget = results
+
+    def _start_voice_search(self) -> None:
+        """Search with the URL, token and language in the form, off the Tk thread."""
+        if (
+            self._voice_search_running
+            or not self.root
+            or not self.config
+            or self.voice_search_var is None
+            or self.voice_search_status_var is None
+            or self.bot_url_var is None
+            or self.language_var is None
+        ):
+            return
+        try:
+            search_config = build_updated_config(
+                self.config,
+                bot_url=self.bot_url_var.get().strip(),
+                bot_token_input=self.bot_token_var.get() if self.bot_token_var is not None else "",
+                remove_stored_bot_token=bool(self.remove_token_var.get()) if self.remove_token_var else False,
+            )
+        except ValueError as exc:
+            self.voice_search_status_var.set(str(exc))
+            return
+
+        client = self._voice_search_factory(search_config)
+        query = self.voice_search_var.get()
+        language = self.language_var.get()
+        outcomes: queue.Queue[DesktopVoiceSearchResultDTO] = queue.Queue(maxsize=1)
+
+        def _search() -> None:
+            try:
+                result = client.search_voices(query, language=language)
+            except Exception as exc:
+                # The button must come back; the type only, never a header value.
+                logger.error("[CONFIG] Voice search failed: %s", type(exc).__name__)
+                result = DesktopVoiceSearchResultDTO(success=False, message="Voice search failed")
+            outcomes.put(result)
+
+        self._set_voice_search_running(True)
+        self.voice_search_status_var.set("Searching...")
+        self._voice_search_thread = threading.Thread(target=_search, name="desktop-app-voice-search", daemon=True)
+        self._voice_search_thread.start()
+        self.root.after(_SEARCH_POLL_INTERVAL_MS, lambda: self._collect_voice_search(outcomes))
+
+    def _collect_voice_search(self, outcomes: queue.Queue[DesktopVoiceSearchResultDTO]) -> None:
+        """Runs on the Tk thread until the search thread has an answer."""
+        try:
+            result = outcomes.get_nowait()
+        except queue.Empty:
+            if self.root:
+                self.root.after(_SEARCH_POLL_INTERVAL_MS, lambda: self._collect_voice_search(outcomes))
+            return
+        self._set_voice_search_running(False)
+        self._show_voice_search_result(result)
+
+    def _set_voice_search_running(self, running: bool) -> None:
+        self._voice_search_running = running
+        if hasattr(self._voice_search_button, "configure"):
+            self._voice_search_button.configure(state="disabled" if running else "normal")
+
+    def _show_voice_search_result(self, result: DesktopVoiceSearchResultDTO) -> None:
+        self._voices_by_label = {
+            _voice_label(position, voice): voice for position, voice in enumerate(result.voices, start=1)
+        }
+        if hasattr(self._voice_results_widget, "configure"):
+            self._voice_results_widget.configure(values=list(self._voices_by_label))
+        if self.voice_result_var is not None:
+            self.voice_result_var.set("")
+        if self.voice_search_status_var is not None:
+            self.voice_search_status_var.set(result.message)
+
+    def _handle_voice_result_selection(self, _event: object = None) -> None:
+        if self.voice_result_var is None:
+            return
+        voice = self._voices_by_label.get(self.voice_result_var.get())
+        if voice is None:
+            return
+        if self.engine_var is not None:
+            self.engine_var.set("fish-audio")
+        if self.voice_id_var is not None:
+            self.voice_id_var.set(voice.reference_id)
+        if self.voice_selection_var is not None:
+            self.voice_selection_var.set("")
 
     def _create_hotkey_tab(self, parent: Any) -> None:
         from . import tk_support as compat
@@ -352,12 +580,19 @@ class GUIConfig(ConfigInterface):
             show_notifications=bool(show_notifications_var.get()),
             console_logs=bool(console_logs_var.get()),
             local_tts_enabled=bool(local_tts_enabled_var.get()),
+            use_discord_voice=(
+                None if self.use_discord_voice_var is None else bool(self.use_discord_voice_var.get())
+            ),
+            bot_token_input="" if self.bot_token_var is None else self.bot_token_var.get(),
+            remove_stored_bot_token=self.remove_token_var is not None and bool(self.remove_token_var.get()),
         )
 
     def _list_engine_values(self) -> list[str]:
         available_engines = {option.engine for option in self._tts_catalog.list_voice_options()}
         ordered_engines = ["gtts", "pyttsx3", "edge-tts"]
-        return [engine for engine in ordered_engines if engine in available_engines] or ordered_engines
+        catalog_engines = [engine for engine in ordered_engines if engine in available_engines] or ordered_engines
+        # fish-audio has no catalog voices: they are searched or pasted.
+        return [*catalog_engines, "fish-audio"]
 
     def _list_voice_labels(self) -> list[str]:
         options = self._tts_catalog.list_voice_options()

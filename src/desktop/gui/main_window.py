@@ -207,7 +207,12 @@ class DesktopAppMainWindow:
         result = self._on_save(new_config)
         if result.success:
             self.config = new_config
-            self._set_status(result.message, success=True)
+            self._config_form.show_saved_token_state(new_config, keep_input=result.warning is not None)
+            if result.warning:
+                self._set_status(result.warning, success=False)
+                compat.messagebox.showerror("Bot token", result.warning)
+            else:
+                self._set_status(result.message, success=True)
             self._refresh_local_status()
         else:
             self._set_status(result.message, success=False)

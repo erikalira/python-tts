@@ -2,12 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any
+from typing import Protocol
 
 from ..config.bot_token import CredentialStoreError
 
 _SERVICE_NAME = "HotkeyTTS"
 _ACCOUNT_NAME = "bot-speak-token"
+
+
+class _CredentialBackend(Protocol):
+    def get_password(self, service: str, username: str) -> str | None: ...
+
+    def set_password(self, service: str, username: str, password: str) -> None: ...
+
+    def delete_password(self, service: str, username: str) -> None: ...
 
 
 class WindowsCredentialBotTokenStore:
@@ -42,8 +50,8 @@ class WindowsCredentialBotTokenStore:
             raise CredentialStoreError(type(exc).__name__) from None
 
     @staticmethod
-    def _backend() -> Any:
+    def _backend() -> _CredentialBackend:
         # Imported here: keyring is a Windows-only dependency.
-        from keyring.backends.Windows import WinVaultKeyring
+        from keyring.backends.Windows import WinVaultKeyring  # pyright: ignore[reportMissingImports]
 
         return WinVaultKeyring()
