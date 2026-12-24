@@ -40,6 +40,14 @@ The system SHALL refuse with `quota_exceeded`, without calling the speech provid
 - **WHEN** one user's requests are processed at the same time in several servers
 - **THEN** the total counted never exceeds the limit
 
+#### Scenario: Accepted and later over the limit
+- **WHEN** a queued request was accepted but no longer fits when it is generated
+- **THEN** it is dropped as `quota_exceeded`, without calling the provider and without a reply
+
+#### Scenario: Usage cannot be recorded
+- **WHEN** the usage store fails before generation
+- **THEN** the speech provider is not called
+
 ### Requirement: Premium disabled keeps current behavior
 When payment is not configured, the system SHALL NOT meter or limit any request.
 

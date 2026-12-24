@@ -17,6 +17,18 @@ The system SHALL give the invoking user a hosted checkout link for a monthly rec
 - **WHEN** a premium user runs the subscribe command
 - **THEN** no second subscription is offered and the manage option is shown
 
+#### Scenario: Subscription not yet ended
+- **WHEN** a user whose subscription is past due, unpaid, incomplete or paused runs the subscribe command
+- **THEN** no second subscription is offered and the manage option is shown
+
+#### Scenario: Provider unreachable on subscribe
+- **WHEN** the provider cannot confirm the user's subscriptions
+- **THEN** no checkout link is given
+
+#### Scenario: Repeated commands
+- **WHEN** a user repeats a premium command within the cooldown, in any server
+- **THEN** the provider is not called again
+
 ### Requirement: User can cancel at any time
 The system SHALL give a subscriber a private link to manage or cancel the subscription, without contacting the operator.
 
@@ -37,7 +49,7 @@ The system SHALL treat a user as premium only while the payment provider reports
 
 #### Scenario: Provider unreachable
 - **WHEN** the provider cannot be reached
-- **THEN** the last known status is used, and a user with no known status is treated as free
+- **THEN** a status known for less than 24 hours is used, and otherwise the user is treated as free
 
 ### Requirement: Users can see their usage
 The system SHALL show a user, privately, the plan, the bytes used and remaining this month, and when the quota renews.
@@ -56,6 +68,10 @@ The system MUST NOT start with a live payment key while a free Fish Audio model 
 #### Scenario: Test key
 - **WHEN** the key is a test key
 - **THEN** startup proceeds with any model
+
+#### Scenario: Full secret key
+- **WHEN** the key is a live secret key that is not restricted
+- **THEN** startup fails with a message naming the setting
 
 ### Requirement: Payment credentials stay private
 The system MUST NOT write the payment key, checkout links or portal links to logs, traces, queue items or replies visible to others.
