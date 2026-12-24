@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from typing import Protocol
+from typing import Protocol, cast
 
 from ..config.bot_token import CredentialStoreError
 
@@ -58,4 +58,5 @@ class WindowsCredentialBotTokenStore:
         # keyring defaults to enterprise persistence, which can roam with a
         # domain profile. The token stays on this machine.
         backend.persist = "local machine"
-        return backend
+        # keyring's own signatures do not match the protocol for the type checker.
+        return cast(_CredentialBackend, backend)
