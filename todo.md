@@ -4,9 +4,6 @@
 
 Change: `openspec/changes/desktop-fish-voices-and-unblock/`.
 
-- [x] Run `uv lock` (adds `keyring`) and commit `uv.lock`. Until then
-      `uv sync --locked` fails: the image build and the test, security, release and
-      Windows build workflows.
 - [ ] Build the `.exe` on Windows and run task 5.3.
 - [ ] Delete older locally built `.exe` files (they contain `.env`); rotate its
       secrets if one was shared.
