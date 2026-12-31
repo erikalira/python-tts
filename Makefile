@@ -17,9 +17,10 @@ test:
 	UV_PROJECT_ENVIRONMENT=$(UV_PROJECT_ENVIRONMENT) CI=true PYTHONPATH=$(PYTHONPATH) uv run --group test pytest $(CRITICAL_TESTS) --tb=short -v
 
 # PYSEC-2026-2132: click<8.3.3 is pinned by gtts 2.5.4 and is not reachable
-# from this project. See .github/workflows/security.yml for the full rationale.
+# from this project. CVE-2026-137940: Pillow 13.0.0 has no fixed release and
+# ImageMath is never used. See .github/workflows/security.yml for the full rationale.
 security:
-	UV_PROJECT_ENVIRONMENT=$(UV_PROJECT_ENVIRONMENT) uv run --group security pip-audit --ignore-vuln PYSEC-2026-2132
+	UV_PROJECT_ENVIRONMENT=$(UV_PROJECT_ENVIRONMENT) uv run --group security pip-audit --ignore-vuln PYSEC-2026-2132 --ignore-vuln CVE-2026-137940
 
 ci: lint typecheck test
 

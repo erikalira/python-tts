@@ -19,7 +19,7 @@ runtime-entrypoint changes.
   until the baseline is clean enough to promote `HIGH,CRITICAL` to blocking.
 - The `Release` workflow repeats the runtime dependency audit and scans the
   published image digest before signing it. Both audits carry the documented
-  exception listed under Accepted Vulnerability Exceptions.
+  exceptions listed under Accepted Vulnerability Exceptions.
 - Release images are signed with Cosign keyless signing and receive a GitHub
   build provenance attestation pushed to the registry.
 - The OpenSSF Scorecard workflow runs on `main`, weekly, and manually. It
@@ -35,6 +35,7 @@ blocking constraint changes.
 | ID | Package | Status |
 | --- | --- | --- |
 | `PYSEC-2026-2132` | `click < 8.3.3` | Accepted. No upgrade path |
+| `CVE-2026-137940` | `Pillow 13.0.0` | Accepted. No fixed release |
 
 `gtts 2.5.4`, the latest released version, pins `click<8.2`, so the fixed
 `click 8.3.3` cannot be resolved while `gtts` is a runtime dependency. The flaw
@@ -42,10 +43,20 @@ is a command injection in `click.edit()`, which opens an interactive editor.
 This repository never imports `click`, and `gtts` uses it only in its own CLI
 (`gtts/cli.py`), which neither the bot nor the Desktop App invokes.
 
-The exception is applied with `pip-audit --ignore-vuln PYSEC-2026-2132` in the
+The `click` exception is applied with `pip-audit --ignore-vuln PYSEC-2026-2132` in the
 `Security` workflow, the `Release` workflow, and the `security` Makefile target.
 Remove the flag once `gtts` relaxes the constraint, and re-run the audit to
 confirm the finding is gone rather than merely re-suppressed.
+
+`Pillow 13.0.0` is the latest released version, and the advisory lists no fixed
+one. The flaw is an integer overflow in `ImageMath` divide and modulo that
+crashes the process on a crafted image. This repository never uses `ImageMath`:
+Pillow draws the Desktop App tray icon (`Image`, `ImageDraw`).
+
+The Pillow exception is applied with `pip-audit --ignore-vuln CVE-2026-137940`
+in the runtime audit of the same two workflows and in the `security` Makefile
+target. Remove the flag once Pillow ships a fixed release and the dependency is
+updated to it.
 
 ## Artifact Verification
 
