@@ -2,6 +2,20 @@
 
 ## Unreleased
 
+### Fixed
+
+- Bot: a failed queue poll, such as a Redis outage, no longer stops speech until
+  the next Discord reconnect. The worker keeps retrying, waiting up to 30
+  seconds between attempts.
+- Bot: a voice setting that could not be saved or reset no longer takes effect
+  until the next restart.
+- Bot: an interrupted save no longer truncates a guild's JSON configuration.
+- Bot: reading and writing voice settings no longer blocks the event loop.
+- Bot: the in-memory queue keeps at most 50 finished items per guild instead of
+  growing with every request.
+- Bot: `/leave` works when the bot is not in the first voice channel of the
+  server, and never acts on another server's channel.
+
 ## 1.6.0 - 2026-12-22
 
 ### Added

@@ -298,7 +298,7 @@ class DiscordCommands:
             return
 
         try:
-            prepared_request = self._speak_request_builder.build(
+            prepared_request = await self._speak_request_builder.build(
                 text=text,
                 guild_id=interaction.guild.id if interaction.guild else None,
                 member_id=interaction.user.id if interaction.user else None,

@@ -189,7 +189,7 @@ class DiscordConfigCommandHandler(_BaseConfigEmbedBuilder):
         )
 
         if voice is None:
-            result = self._config_use_case.get_config(guild_id, user_id=user_id)
+            result = await self._config_use_case.get_config_async(guild_id, user_id=user_id)
             if not result.success:
                 await interaction.response.send_message(f"❌ {result.message}", ephemeral=True)
                 return
@@ -361,7 +361,7 @@ class DiscordServerConfigCommandHandler(_BaseConfigEmbedBuilder):
         guild_id = interaction.guild.id
 
         if voice is None:
-            result = self._config_use_case.get_config(guild_id)
+            result = await self._config_use_case.get_config_async(guild_id)
             if not result.success:
                 await interaction.response.send_message(f"❌ {result.message}", ephemeral=True)
                 return

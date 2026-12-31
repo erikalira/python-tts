@@ -243,7 +243,7 @@ class TestConfigureTTSUseCase:
         """Test getting current configuration."""
         use_case = ConfigureTTSUseCase(config_repository=mock_config_repository)
 
-        result = use_case.get_config(guild_id=123)
+        result = await use_case.get_config_async(guild_id=123)
 
         assert result == ConfigureTTSResult(
             success=True,

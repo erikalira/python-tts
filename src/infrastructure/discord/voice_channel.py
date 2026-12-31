@@ -460,46 +460,29 @@ class DiscordVoiceChannelRepository(IVoiceChannelRepository):
         return None
 
     async def find_by_guild_id(self, guild_id: int | None) -> IVoiceChannel | None:
-        """Find first available voice channel in guild.
+        """Find the voice channel the bot is connected to in a guild.
 
         Args:
-            guild_id: Guild ID or None for any guild
+            guild_id: Guild ID
 
         Returns:
-            IVoiceChannel if found, None otherwise
+            IVoiceChannel if the bot is connected in that guild, None otherwise
         """
-        if guild_id:
-            try:
-                guild = self._client.get_guild(guild_id)
-                if guild:
-                    # Try to find connected channel first
-                    voice_client = cast(Any, guild.voice_client)
-                    if voice_client and voice_client.is_connected():
-                        for vc in guild.voice_channels:
-                            if cast(Any, vc.guild.voice_client) == voice_client:
-                                # Reuse existing instance if available
-                                if vc.id not in self._channel_instances:
-                                    self._channel_instances[vc.id] = self._create_channel_instance(vc)
-                                return self._channel_instances[vc.id]
+        if guild_id is None:
+            return None
 
-                    # Return first available channel
-                    if guild.voice_channels:
-                        vc = guild.voice_channels[0]
-                        # Reuse existing instance if available
-                        if vc.id not in self._channel_instances:
-                            self._channel_instances[vc.id] = self._create_channel_instance(vc)
-                        return self._channel_instances[vc.id]
-            except Exception as e:
-                logger.error(f"Error finding channel by guild ID {guild_id}: {e}")
-
-        # Fallback: any available channel
-        for guild in self._client.guilds:
-            if guild.voice_channels:
-                vc = guild.voice_channels[0]
-                # Reuse existing instance if available
-                if vc.id not in self._channel_instances:
-                    self._channel_instances[vc.id] = self._create_channel_instance(vc)
-                return self._channel_instances[vc.id]
+        try:
+            guild = self._client.get_guild(guild_id)
+            voice_client = cast(Any, guild.voice_client) if guild else None
+            if voice_client and voice_client.is_connected():
+                channel = voice_client.channel
+                if isinstance(channel, discord.VoiceChannel):
+                    # Reuse existing instance if available to preserve timer state
+                    if channel.id not in self._channel_instances:
+                        self._channel_instances[channel.id] = self._create_channel_instance(channel)
+                    return self._channel_instances[channel.id]
+        except Exception as e:
+            logger.error(f"Error finding channel by guild ID {guild_id}: {e}")
 
         return None
 
