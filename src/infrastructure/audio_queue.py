@@ -223,6 +223,12 @@ def _build_status_dto(item: AudioQueueItem) -> AudioQueueItemStatusDTO:
     )
 
 
+# Finished (completed, failed or rejected) items the in-memory queue keeps per
+# guild for status reporting. Without a cap, memory grows with every request.
+_MAX_FINISHED_HISTORY_PER_GUILD = 50
+_FINISHED_STATUSES = (AudioQueueItemStatus.COMPLETED, AudioQueueItemStatus.FAILED)
+
+
 class InMemoryAudioQueue(IAudioQueue):
     """In-memory audio queue per guild for safe multi-user handling."""
 
@@ -251,6 +257,7 @@ class InMemoryAudioQueue(IAudioQueue):
                 logger.warning("[QUEUE] Guild %s queue full (%s items)", guild_id, self._max_queue_size)
                 item.mark_failed("Fila de audio cheia. Tente novamente mais tarde.")
                 history.append(item)
+                self._trim_finished_history_unlocked(guild_id)
                 return None
 
             item.position_in_queue = len(queue)
@@ -307,6 +314,16 @@ class InMemoryAudioQueue(IAudioQueue):
                 if existing_item.item_id == item.item_id:
                     history[index] = item
                     break
+            self._trim_finished_history_unlocked(guild_id)
+
+    def _trim_finished_history_unlocked(self, guild_id: int | None) -> None:
+        history = self._history.get(guild_id, [])
+        finished_ids = [item.item_id for item in history if item.status in _FINISHED_STATUSES]
+        excess = len(finished_ids) - _MAX_FINISHED_HISTORY_PER_GUILD
+        if excess <= 0:
+            return
+        dropped_ids = set(finished_ids[:excess])
+        self._history[guild_id] = [item for item in history if item.item_id not in dropped_ids]
 
     async def clear_completed(self, guild_id: int | None, older_than_seconds: int = 3600):
         async with self._lock:

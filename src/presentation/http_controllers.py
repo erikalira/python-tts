@@ -130,7 +130,7 @@ class SpeakController:
                 )
 
             try:
-                config_override = self._parse_config_override(data, guild_id, self._parse_int(member_id_value))
+                config_override = await self._parse_config_override(data, guild_id, self._parse_int(member_id_value))
             except ConfigOverrideError as exc:
                 logger.warning("Rejected config override on /speak: %s", exc.public_message)
                 span.set_attribute("result_code", "invalid_config_override")
@@ -186,7 +186,7 @@ class SpeakController:
             return value
         return ""
 
-    def _parse_config_override(
+    async def _parse_config_override(
         self,
         data: dict,
         guild_id: int | None = None,
@@ -204,7 +204,7 @@ class SpeakController:
         if engine is None and language is None and voice_id is None and rate is None:
             return None
 
-        base_config = self._get_base_config(guild_id, member_id)
+        base_config = await self._get_base_config(guild_id, member_id)
         resolved_engine = str(engine or base_config.engine)
         resolved_voice_id = str(voice_id or base_config.voice_id)
 
@@ -234,10 +234,10 @@ class SpeakController:
             output_device=base_config.output_device,
         )
 
-    def _get_base_config(self, guild_id: int | None, member_id: int | None = None) -> TTSConfig:
+    async def _get_base_config(self, guild_id: int | None, member_id: int | None = None) -> TTSConfig:
         if self._config_repository is None:
             return TTSConfig()
-        return self._config_repository.get_config(guild_id, user_id=member_id)
+        return await self._config_repository.get_config_async(guild_id, user_id=member_id)
 
 
 class VoiceSearchController:

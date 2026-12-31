@@ -355,10 +355,10 @@ class TestSpeakController:
         # Test float
         assert controller._parse_int(789.5) == 789
 
-    def test_parse_config_override_reads_nested_payload(self):
+    async def test_parse_config_override_reads_nested_payload(self):
         controller = SpeakController(Mock(spec=SpeakTextUseCase))
 
-        override = controller._parse_config_override(
+        override = await controller._parse_config_override(
             {
                 "config_override": {
                     "engine": "edge-tts",
@@ -375,7 +375,7 @@ class TestSpeakController:
         assert override.voice_id == "pt-BR-FranciscaNeural"
         assert override.rate == 210
 
-    def test_parse_config_override_merges_partial_payload_with_guild_config(self, mock_config_repository):
+    async def test_parse_config_override_merges_partial_payload_with_guild_config(self, mock_config_repository):
         mock_config_repository.set_config(
             789012,
             TTSConfig(
@@ -390,7 +390,7 @@ class TestSpeakController:
             config_repository=mock_config_repository,
         )
 
-        override = controller._parse_config_override(
+        override = await controller._parse_config_override(
             {
                 "config_override": {
                     "voice_id": "pt-BR-AntonioNeural",
@@ -955,7 +955,7 @@ class TestConfigOverrideErrorDoesNotLeakInternals:
         build_speak_use_case,
     ):
         class _ExplodingRepository:
-            def get_config(self, guild_id=None, user_id=None):
+            async def get_config_async(self, guild_id=None, user_id=None):
                 raise ValueError("internal detail: /secret/path/db.sqlite row 42")
 
         use_case = build_speak_use_case(

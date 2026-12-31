@@ -99,7 +99,7 @@ class IVoiceChannelRepository(ABC):
 
     @abstractmethod
     async def find_by_guild_id(self, guild_id: int | None) -> IVoiceChannel | None:
-        """Find first available voice channel in guild."""
+        """Find the voice channel the bot is connected to in a guild, or None."""
 
 
 class IConfigRepository(ABC):
@@ -107,7 +107,14 @@ class IConfigRepository(ABC):
 
     @abstractmethod
     def get_config(self, guild_id: int | None = None, user_id: int | None = None) -> TTSConfig:
-        """Get resolved TTS configuration for a guild/user scope or the global default."""
+        """Get resolved TTS configuration for a guild/user scope or the global default.
+
+        May block on storage; code running on the event loop uses ``get_config_async``.
+        """
+
+    @abstractmethod
+    async def get_config_async(self, guild_id: int | None = None, user_id: int | None = None) -> TTSConfig:
+        """Same resolution as ``get_config``, without blocking the event loop."""
 
     @abstractmethod
     async def load_config_async(self, guild_id: int | None = None, user_id: int | None = None) -> TTSConfig:
@@ -126,7 +133,7 @@ class IConfigRepository(ABC):
         """Delete TTS configuration for a specific guild or guild/user scope."""
 
     @abstractmethod
-    def get_effective_scope(self, guild_id: int | None = None, user_id: int | None = None) -> str:
+    async def get_effective_scope_async(self, guild_id: int | None = None, user_id: int | None = None) -> str:
         """Return whether the resolved config comes from user, guild, or default scope."""
 
 
