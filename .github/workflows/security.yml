@@ -59,7 +59,13 @@ jobs:
           # interactive editor: this project never imports click, and gtts only
           # uses it in its own CLI, which the bot does not invoke.
           # Re-evaluate when gtts relaxes the constraint, then drop this flag.
-          uv run pip-audit --ignore-vuln PYSEC-2026-2132 -r requirements.txt
+          #
+          # CVE-2026-137940 (Pillow 13.0.0) is accepted, not ignored silently.
+          # 13.0.0 is the latest release and no fixed version exists. The flaw
+          # is a crash in ImageMath divide/modulo: this project never uses
+          # ImageMath, only Image and ImageDraw for the desktop tray icon.
+          # Re-evaluate when Pillow ships a fix, then drop this flag.
+          uv run pip-audit --ignore-vuln PYSEC-2026-2132 --ignore-vuln CVE-2026-137940 -r requirements.txt
 
       - name: Audit test dependencies
         run: |
